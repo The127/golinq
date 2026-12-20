@@ -38,6 +38,8 @@ func (Dialect) sqlType(column migrate.Column) (string, error) {
 		return "text", nil
 	case migrate.Bytes:
 		return "bytea", nil
+	case migrate.UUID:
+		return "uuid", nil
 	case migrate.Time:
 		return "timestamptz", nil
 	}

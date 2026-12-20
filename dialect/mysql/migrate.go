@@ -43,6 +43,8 @@ func (Dialect) sqlType(column migrate.Column) (string, error) {
 		return "varchar(255)", nil
 	case migrate.Bytes:
 		return "longblob", nil
+	case migrate.UUID:
+		return "binary(16)", nil
 	case migrate.Time:
 		return "datetime(6)", nil
 	}

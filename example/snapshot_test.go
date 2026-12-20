@@ -27,7 +27,13 @@ type Everything struct {
 	Maybe    *string
 	Nullable sql.NullInt64
 	Raw      string `coltype:"jsonb"`
+	Token    Token
 }
+
+// Token is a UUID like the one of github.com/google/uuid: 16 bytes that know how to be scanned.
+type Token [16]byte
+
+func (token *Token) Scan(any) error { return nil }
 
 type nameAtKey struct {
 	Name string
@@ -106,6 +112,7 @@ func TestSnapshotChoosesColumnTypesFromGoTypes(t *testing.T) {
 			{Name: "maybe", Type: migrate.String, Nullable: true},
 			{Name: "nullable", Type: migrate.BigInt, Nullable: true},
 			{Name: "raw", Type: migrate.String, SQLType: "jsonb"},
+			{Name: "token", Type: migrate.UUID},
 		},
 		PrimaryKey: []string{"id"},
 	}

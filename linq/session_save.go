@@ -160,7 +160,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 // runInsert returns the key that the database generated, if it generated one.
 func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, statement string, arguments []any, generatesKey bool) (reflect.Value, error) {
 	if !generatesKey {
-		_, err := tx.ExecContext(ctx, statement, arguments...)
+		_, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
 
 		return reflect.Value{}, err
 	}
@@ -169,12 +169,12 @@ func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, 
 
 	if returning, canReturn := s.db.dialect.(returningDialect); canReturn {
 		generated := reflect.New(keyType)
-		err := tx.QueryRowContext(ctx, statement+returning.Returning(facts.key.Column), arguments...).Scan(generated.Interface())
+		err := tx.QueryRowContext(ctx, statement+returning.Returning(facts.key.Column), argumentsFor(s.db.dialect, arguments)...).Scan(generated.Interface())
 
 		return generated.Elem(), err
 	}
 
-	result, err := tx.ExecContext(ctx, statement, arguments...)
+	result, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
 	if err != nil {
 		return reflect.Value{}, err
 	}
@@ -270,7 +270,7 @@ func (s *Session) rowCondition(tracked *entry, arguments []any) (string, []any) 
 
 // runChange runs an UPDATE or DELETE that has to match exactly one row.
 func (s *Session) runChange(ctx context.Context, tx *sql.Tx, tracked *entry, statement string, arguments []any) error {
-	result, err := tx.ExecContext(ctx, statement, arguments...)
+	result, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
 	if err != nil {
 		return err
 	}

@@ -142,7 +142,8 @@ func diffColumns(oldTable, newTable Table) (operations []Operation, warnings []s
 			continue
 		}
 
-		if !newColumn.Nullable && newColumn.Default == "" {
+		// A UUID has no zero that both databases write the same way, so its default is up to you.
+		if !newColumn.Nullable && newColumn.Default == "" && newColumn.Type != UUID {
 			// Rows that exist have no value for the new column, so give them the one of the type.
 			newColumn.Default = zeroDefault(newColumn)
 		}

@@ -27,6 +27,8 @@ const (
 	// MySQL, unless the column sets MaxLength.
 	String Type = "string"
 	Bytes  Type = "bytes"
+	// UUID is a 128-bit identifier. It is a uuid in Postgres and a binary(16) in MySQL.
+	UUID Type = "uuid"
 	// Time is a moment, with a time zone where the database has one.
 	Time Type = "time"
 )

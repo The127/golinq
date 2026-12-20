@@ -75,7 +75,7 @@ func (r *renderer) newAlias() string {
 }
 
 func (r *renderer) bindArgument(value any) string {
-	r.args = append(r.args, value)
+	r.args = append(r.args, argumentFor(r.dialect, value))
 	return r.dialect.Placeholder(len(r.args))
 }
 
