@@ -1,0 +1,246 @@
+package linq
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode"
+)
+
+// EntityMap says where a Go struct lives in the database.
+type EntityMap struct {
+	Table  string
+	Fields []FieldMap
+	// Key is the name of the field that identifies a row. Navigation
+	// properties use it. It is empty if the struct has none.
+	Key string
+	// Keyless says that the struct has no key on purpose. Its rows can be
+	// read, but it can't have navigation properties.
+	Keyless bool
+	// Relations hold, for each navigation field, the name of the field that
+	// is the foreign key, where a tag or a configuration says so. For a
+	// OneToMany it is a field of the other struct, and for a ManyToOne it is
+	// a field of this one. Without an entry, the convention finds it.
+	Relations map[string]string
+	// Indexes are the indexes that migrations create, besides the ones for foreign keys.
+	Indexes []IndexMap
+	// taggedKeys are the fields that the db tag marks as key.
+	taggedKeys []string
+	// tagProblems are tags that couldn't be read. Validation reports them.
+	tagProblems []string
+}
+
+// FieldMap maps one struct field to a column.
+type FieldMap struct {
+	Name   string
+	Column string
+	Index  int
+	// The rest only matters to migrations, which create the column.
+	//
+	// MaxLength limits a string column. SQLType replaces the type that
+	// migrations choose from the Go type. NoIdentity stops the database from
+	// numbering the rows if the field is an integer key.
+	MaxLength  int
+	SQLType    string
+	NoIdentity bool
+}
+
+// IndexMap is an index on one or more fields.
+type IndexMap struct {
+	Fields []string
+	Unique bool
+}
+
+func (entity *EntityMap) clone() *EntityMap {
+	copied := *entity
+	copied.Fields = slices.Clone(entity.Fields)
+	copied.Indexes = slices.Clone(entity.Indexes)
+	copied.Relations = maps.Clone(entity.Relations)
+	return &copied
+}
+
+// keyColumn is the column of the key. The name says what to do if there is none.
+func (entity *EntityMap) keyColumn(entityName string) (string, error) {
+	if entity.Key == "" {
+		return "", fmt.Errorf("%s has no key. Name a field ID, mark one with the tag `db:\",key\"`, or call HasKey in its configuration", entityName)
+	}
+	column, found := entity.column(entity.Key)
+	if !found {
+		return "", fmt.Errorf("the key %s of %s is not a mapped field", entity.Key, entityName)
+	}
+	return column, nil
+}
+
+func (entity *EntityMap) column(fieldName string) (string, bool) {
+	for _, field := range entity.Fields {
+		if field.Name == fieldName {
+			return field.Column, true
+		}
+	}
+	return "", false
+}
+
+// Mapping holds the entity maps. They come from three places, and the later
+// one wins. First the conventions, which are the ones of EF Core:
+//
+//   - the table is the snake_case type name plus "s", and a column is the
+//     snake_case field name
+//   - the key is the field ID or <Type>ID, in any letter case
+//   - the foreign key is the name of the navigation field plus the key of the
+//     other type, or the name of the other type plus its key. For a OneToMany
+//     the field is on the other struct, and the ManyToOne there that points
+//     back names it. For a ManyToOne the field is on this struct.
+//
+// Then the annotations of the struct:
+//
+//	TableName() string                a method, names the table
+//	Keyless()                         a method, says the struct has no key
+//	`db:"full_name"`                  names the column of a field
+//	`db:"-"`                          leaves the field out
+//	`db:"code,key"` or `db:",key"`    marks the field that is the key
+//	`db:",noidentity"`                the database doesn't number the rows of this integer key
+//	`max:"100"`                       the length of a string column, for migrations
+//	`coltype:"jsonb"`                 the SQL type of the column, for migrations
+//	`fk:"WrittenBy"`                  on a navigation field, names the foreign key
+//
+// Then a configuration that you apply with DB.Apply. DB.Validate reports
+// what the mapping can't work out, and so does the first query of a type.
+type Mapping struct {
+	mu        sync.Mutex
+	entities  map[reflect.Type]*EntityMap
+	validated map[reflect.Type]error
+	// registered are the entity types of the model, see DB.Entity.
+	registered []reflect.Type
+}
+
+func newMapping() *Mapping {
+	return &Mapping{entities: map[reflect.Type]*EntityMap{}, validated: map[reflect.Type]error{}}
+}
+
+func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
+	mapping.mu.Lock()
+	defer mapping.mu.Unlock()
+	entity, found := mapping.entities[entityType]
+	if !found {
+		entity = defaultEntityMap(entityType)
+		mapping.entities[entityType] = entity
+	}
+	return entity
+}
+
+// replace stores a changed map. What was validated before may be wrong now.
+func (mapping *Mapping) replace(entityType reflect.Type, entity *EntityMap) {
+	mapping.mu.Lock()
+	defer mapping.mu.Unlock()
+	mapping.entities[entityType] = entity
+	clear(mapping.validated)
+}
+
+// register adds an entity type to the model that migrations describe.
+func (mapping *Mapping) register(entityType reflect.Type) {
+	mapping.mu.Lock()
+	defer mapping.mu.Unlock()
+	if !slices.Contains(mapping.registered, entityType) {
+		mapping.registered = append(mapping.registered, entityType)
+	}
+}
+
+type tableNamer interface{ TableName() string }
+
+type keylessMarker interface{ Keyless() }
+
+func defaultEntityMap(entityType reflect.Type) *EntityMap {
+	entity := &EntityMap{Table: snakeCase(entityType.Name()) + "s", Relations: map[string]string{}}
+	instance := reflect.New(entityType).Interface()
+	if namer, hasName := instance.(tableNamer); hasName {
+		entity.Table = namer.TableName()
+	}
+	_, entity.Keyless = instance.(keylessMarker)
+	if entityType.Kind() != reflect.Struct {
+		return entity
+	}
+	for index := range entityType.NumField() {
+		field := entityType.Field(index)
+		if !field.IsExported() {
+			continue
+		}
+		if fieldIsNavigation(field.Type) {
+			if tagged, hasTag := field.Tag.Lookup("fk"); hasTag {
+				entity.Relations[field.Name] = tagged
+			}
+			continue
+		}
+		var mapped FieldMap
+		var err error
+		column := snakeCase(field.Name)
+		if tag, found := field.Tag.Lookup("db"); found {
+			if tag == "-" {
+				continue
+			}
+			name, options, _ := strings.Cut(tag, ",")
+			if name != "" {
+				column = name
+			}
+			for _, option := range strings.Split(options, ",") {
+				switch option {
+				case "":
+				case "key":
+					entity.taggedKeys = append(entity.taggedKeys, field.Name)
+				case "noidentity":
+					mapped.NoIdentity = true
+				default:
+					entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the db tag has the unknown option %q", entityType.Name(), field.Name, option))
+				}
+			}
+		}
+		mapped.Name, mapped.Column, mapped.Index = field.Name, column, index
+		mapped.SQLType = field.Tag.Get("coltype")
+		if length, hasLength := field.Tag.Lookup("max"); hasLength {
+			if mapped.MaxLength, err = strconv.Atoi(length); err != nil || mapped.MaxLength < 1 {
+				entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the max tag must be a number above 0, not %q", entityType.Name(), field.Name, length))
+			}
+		}
+		entity.Fields = append(entity.Fields, mapped)
+	}
+	entity.Key = conventionalKey(entityType, entity.taggedKeys)
+	return entity
+}
+
+func fieldIsNavigation(fieldType reflect.Type) bool { return fieldType.Implements(navigationType) }
+
+// conventionalKey is the tagged field, or else the field ID or <Type>ID in any letter case.
+func conventionalKey(entityType reflect.Type, tagged []string) string {
+	if len(tagged) > 0 {
+		return tagged[0]
+	}
+	for index := range entityType.NumField() {
+		name := entityType.Field(index).Name
+		if entityType.Field(index).IsExported() && (strings.EqualFold(name, "ID") || strings.EqualFold(name, entityType.Name()+"ID")) {
+			return name
+		}
+	}
+	return ""
+}
+
+var navigationType = reflect.TypeFor[interface{ navigation() }]()
+
+func snakeCase(name string) string {
+	runes := []rune(name)
+	var snake strings.Builder
+	for index, char := range runes {
+		if unicode.IsUpper(char) {
+			startsWord := index > 0 && (unicode.IsLower(runes[index-1]) || unicode.IsDigit(runes[index-1]) ||
+				(index+1 < len(runes) && unicode.IsLower(runes[index+1])))
+			if startsWord {
+				snake.WriteByte('_')
+			}
+			char = unicode.ToLower(char)
+		}
+		snake.WriteRune(char)
+	}
+	return snake.String()
+}

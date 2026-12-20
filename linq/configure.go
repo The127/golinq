@@ -1,0 +1,323 @@
+package linq
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+// EntityConfiguration configures how one struct maps to the database. Put the
+// mapping of a struct in a type of its own, and apply it at startup:
+//
+//	type AuthorConfiguration struct{}
+//
+//	func (AuthorConfiguration) Configure(builder *linq.EntityBuilder[Author]) {
+//		builder.ToTable("writers")
+//		builder.HasKey(func(a Author) any { return a.Code })
+//		builder.Property(func(a Author) any { return a.FullName }).HasColumn("name")
+//		builder.HasMany(func(a Author) linq.OneToMany[Book] { return a.Books }).
+//			HasForeignKey(func(b Book) any { return b.WrittenBy })
+//	}
+//
+//	err := db.Apply(AuthorConfiguration{})
+//
+// A configuration wins over the annotations of the struct, and those win over
+// the conventions. The functions only name fields, and the precompiler reads
+// them, so a renamed field breaks the build and not the first query.
+type EntityConfiguration[T any] interface {
+	Configure(builder *EntityBuilder[T])
+}
+
+// Apply runs a configuration and stores the mapping it builds. Apply all
+// configurations before the first query, and then call Validate.
+func (db *DB) Apply[T any](configuration EntityConfiguration[T]) error {
+	entityType := reflect.TypeFor[T]()
+	builder := &EntityBuilder[T]{entity: db.mapping.forType(entityType).clone()}
+	configuration.Configure(builder)
+	if err := errors.Join(builder.problems...); err != nil {
+		return fmt.Errorf("linq: configuring %s: %w", entityType.Name(), err)
+	}
+	db.mapping.replace(entityType, builder.entity)
+	db.mapping.register(entityType)
+	return nil
+}
+
+// Entity adds a struct to the model, so migrations create its table. Apply
+// does the same for the structs it configures. The types that navigation
+// properties lead to join the model by themselves.
+func (db *DB) Entity[T any]() {
+	db.mapping.register(reflect.TypeFor[T]())
+}
+
+// EntityBuilder changes the mapping of T. It is the argument of Configure.
+type EntityBuilder[T any] struct {
+	pendingLambdas
+	entity   *EntityMap
+	problems []error
+}
+
+// WithLambda is what the precompiler puts in front of a call that takes a
+// function. Don't call it yourself.
+func (builder *EntityBuilder[T]) WithLambda(body Node, args func() []any) *EntityBuilder[T] {
+	builder.addLambda(body, args)
+	return builder
+}
+
+// ToTable names the table.
+func (builder *EntityBuilder[T]) ToTable(table string) *EntityBuilder[T] {
+	builder.entity.Table = table
+	return builder
+}
+
+// HasKey names the field that identifies a row.
+func (builder *EntityBuilder[T]) HasKey(field func(T) any) *EntityBuilder[T] {
+	name := builder.fieldName()
+	if builder.mapped(name) {
+		builder.entity.Key, builder.entity.Keyless = name, false
+		builder.entity.taggedKeys = nil
+	}
+	return builder
+}
+
+// HasNoKey says that the struct has no key. Its rows can be read, but it can't
+// have navigation properties.
+func (builder *EntityBuilder[T]) HasNoKey() *EntityBuilder[T] {
+	builder.entity.Key, builder.entity.Keyless = "", true
+	builder.entity.taggedKeys = nil
+	return builder
+}
+
+// Property starts the configuration of one field.
+func (builder *EntityBuilder[T]) Property(field func(T) any) *PropertyBuilder[T] {
+	name := builder.fieldName()
+	builder.mapped(name)
+	return &PropertyBuilder[T]{builder: builder, name: name}
+}
+
+// Ignore leaves a field out of the mapping.
+func (builder *EntityBuilder[T]) Ignore(field func(T) any) *EntityBuilder[T] {
+	name := builder.fieldName()
+	if builder.mapped(name) {
+		builder.entity.Fields = slices.DeleteFunc(builder.entity.Fields, func(other FieldMap) bool { return other.Name == name })
+		if builder.entity.Key == name {
+			builder.entity.Key = ""
+		}
+	}
+	return builder
+}
+
+// HasIndex adds an index for migrations. The function returns one field, or a
+// struct literal with keyed fields for an index on more than one:
+//
+//	builder.HasIndex(func(a Author) any { return a.Name }).IsUnique()
+//	builder.HasIndex(func(s Stock) any { return stockKey{Warehouse: s.Warehouse, Sku: s.Sku} })
+func (builder *EntityBuilder[T]) HasIndex(fields func(T) any) *IndexBuilder[T] {
+	names := builder.fieldNames()
+	index := &IndexBuilder[T]{builder: builder, position: -1}
+	if len(names) == 0 {
+		return index
+	}
+	for _, name := range names {
+		if !builder.mapped(name) {
+			return index
+		}
+	}
+	builder.entity.Indexes = append(builder.entity.Indexes, IndexMap{Fields: names})
+	index.position = len(builder.entity.Indexes) - 1
+	return index
+}
+
+// HasMany starts the configuration of a OneToMany field.
+func (builder *EntityBuilder[T]) HasMany[C any](navigation func(T) OneToMany[C]) *CollectionBuilder[T, C] {
+	name := builder.fieldName()
+	if field, found := reflect.TypeFor[T]().FieldByName(name); found {
+		if target, isMany := collectionTarget(field.Type); !isMany || target != reflect.TypeFor[C]() {
+			builder.fail("%s is not a OneToMany[%s] field", name, reflect.TypeFor[C]().Name())
+		}
+	}
+	return &CollectionBuilder[T, C]{builder: builder, name: name}
+}
+
+// HasOne starts the configuration of a ManyToOne field.
+func (builder *EntityBuilder[T]) HasOne[R any](navigation func(T) ManyToOne[R]) *ReferenceBuilder[T, R] {
+	name := builder.fieldName()
+	if field, found := reflect.TypeFor[T]().FieldByName(name); found {
+		if target, isOne := referenceTarget(field.Type); !isOne || target != reflect.TypeFor[R]() {
+			builder.fail("%s is not a ManyToOne[%s] field", name, reflect.TypeFor[R]().Name())
+		}
+	}
+	return &ReferenceBuilder[T, R]{builder: builder, name: name}
+}
+
+// fieldName reads the field that the next function names. The functions must
+// return a field of their parameter, like func(a Author) any { return a.Code }.
+func (builder *EntityBuilder[T]) fieldName() string {
+	return namedField(&builder.pendingLambdas, reflect.TypeFor[T](), &builder.problems)
+}
+
+// fieldNames reads the fields that the next function names, one or a struct literal of them.
+func (builder *EntityBuilder[T]) fieldNames() []string {
+	body := builder.takeLambda().body
+	rowType := reflect.TypeFor[T]()
+	items := []ProjectionItem{{Value: body}}
+	if projection, isStruct := body.(Projection); isStruct {
+		items = projection.Items
+	}
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		field, isField := item.Value.(Field)
+		if !isField || field.Source != 0 || len(field.Path) > 0 {
+			builder.fail("a function must return a field of its parameter, or a struct literal of them, like func(a Author) any { return a.Code }")
+			return nil
+		}
+		if _, found := rowType.FieldByName(field.Name); !found {
+			builder.fail("%s has no field %s", rowType.Name(), field.Name)
+			return nil
+		}
+		names = append(names, field.Name)
+	}
+	return names
+}
+
+// mapped checks that the struct has a field of this name that is not left out.
+func (builder *EntityBuilder[T]) mapped(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, field := range builder.entity.Fields {
+		if field.Name == name {
+			return true
+		}
+	}
+	if _, isField := reflect.TypeFor[T]().FieldByName(name); !isField {
+		builder.fail("%s has no field %s", reflect.TypeFor[T]().Name(), name)
+	} else {
+		builder.fail("%s.%s is a navigation property or is left out, so it has no column", reflect.TypeFor[T]().Name(), name)
+	}
+	return false
+}
+
+func (builder *EntityBuilder[T]) fail(format string, arguments ...any) {
+	builder.problems = append(builder.problems, fmt.Errorf(format, arguments...))
+}
+
+// namedField takes the next lambda, which has to be a field of the row type.
+func namedField(lambdas *pendingLambdas, rowType reflect.Type, problems *[]error) string {
+	body := lambdas.takeLambda().body
+	field, isField := body.(Field)
+	if !isField || field.Source != 0 || len(field.Path) > 0 {
+		*problems = append(*problems, errors.New("a function must return a field of its parameter, like func(a Author) any { return a.Code }"))
+		return ""
+	}
+	if _, found := rowType.FieldByName(field.Name); !found {
+		*problems = append(*problems, fmt.Errorf("%s has no field %s", rowType.Name(), field.Name))
+		return ""
+	}
+	return field.Name
+}
+
+// PropertyBuilder configures one field.
+type PropertyBuilder[T any] struct {
+	builder *EntityBuilder[T]
+	name    string
+}
+
+// HasColumn names the column of the field.
+func (property *PropertyBuilder[T]) HasColumn(column string) *PropertyBuilder[T] {
+	for index, field := range property.builder.entity.Fields {
+		if field.Name == property.name {
+			property.builder.entity.Fields[index].Column = column
+		}
+	}
+	return property
+}
+
+// HasMaxLength limits a string column. It matters to migrations.
+func (property *PropertyBuilder[T]) HasMaxLength(length int) *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.MaxLength = length })
+	return property
+}
+
+// HasColumnType names the SQL type of the column, like "jsonb". It matters to
+// migrations, which would choose a type from the Go type otherwise. It ties
+// the migration to the databases that know the type.
+func (property *PropertyBuilder[T]) HasColumnType(sqlType string) *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.SQLType = sqlType })
+	return property
+}
+
+// ValueGeneratedNever stops the database from numbering the rows of an
+// integer key. By default it does, like EF Core.
+func (property *PropertyBuilder[T]) ValueGeneratedNever() *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.NoIdentity = true })
+	return property
+}
+
+func (property *PropertyBuilder[T]) change(apply func(*FieldMap)) {
+	for index := range property.builder.entity.Fields {
+		if property.builder.entity.Fields[index].Name == property.name {
+			apply(&property.builder.entity.Fields[index])
+		}
+	}
+}
+
+// IndexBuilder configures an index.
+type IndexBuilder[T any] struct {
+	builder  *EntityBuilder[T]
+	position int
+}
+
+// IsUnique makes the database refuse two rows with the same values.
+func (index *IndexBuilder[T]) IsUnique() *IndexBuilder[T] {
+	if index.position >= 0 {
+		index.builder.entity.Indexes[index.position].Unique = true
+	}
+	return index
+}
+
+// CollectionBuilder configures a OneToMany field of T that holds rows of C.
+type CollectionBuilder[T, C any] struct {
+	pendingLambdas
+	builder *EntityBuilder[T]
+	name    string
+}
+
+// WithLambda is what the precompiler puts in front of a call that takes a
+// function. Don't call it yourself.
+func (collection *CollectionBuilder[T, C]) WithLambda(body Node, args func() []any) *CollectionBuilder[T, C] {
+	collection.addLambda(body, args)
+	return collection
+}
+
+// HasForeignKey names the field of C that holds the key of T.
+func (collection *CollectionBuilder[T, C]) HasForeignKey(field func(C) any) *CollectionBuilder[T, C] {
+	foreign := namedField(&collection.pendingLambdas, reflect.TypeFor[C](), &collection.builder.problems)
+	if foreign != "" && collection.name != "" {
+		collection.builder.entity.Relations[collection.name] = foreign
+	}
+	return collection
+}
+
+// ReferenceBuilder configures a ManyToOne field of T that points to a row of R.
+type ReferenceBuilder[T, R any] struct {
+	pendingLambdas
+	builder *EntityBuilder[T]
+	name    string
+}
+
+// WithLambda is what the precompiler puts in front of a call that takes a
+// function. Don't call it yourself.
+func (reference *ReferenceBuilder[T, R]) WithLambda(body Node, args func() []any) *ReferenceBuilder[T, R] {
+	reference.addLambda(body, args)
+	return reference
+}
+
+// HasForeignKey names the field of T that holds the key of R.
+func (reference *ReferenceBuilder[T, R]) HasForeignKey(field func(T) any) *ReferenceBuilder[T, R] {
+	foreign := namedField(&reference.pendingLambdas, reflect.TypeFor[T](), &reference.builder.problems)
+	if foreign != "" && reference.name != "" {
+		reference.builder.entity.Relations[reference.name] = foreign
+	}
+	return reference
+}

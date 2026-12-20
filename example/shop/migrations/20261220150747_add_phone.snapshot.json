@@ -1,0 +1,141 @@
+{
+  "tables": [
+    {
+      "name": "customers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "identity": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "maxLength": 200
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "joined",
+          "type": "time"
+        },
+        {
+          "name": "phone",
+          "type": "string",
+          "nullable": true,
+          "maxLength": 30
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_customers_email",
+          "columns": [
+            "email"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": "order_items",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "identity": true
+        },
+        {
+          "name": "order_id",
+          "type": "int"
+        },
+        {
+          "name": "sku",
+          "type": "string",
+          "maxLength": 60
+        },
+        {
+          "name": "quantity",
+          "type": "int"
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_order_items_order_id",
+          "columns": [
+            "order_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_order_items_order_id_orders",
+          "columns": [
+            "order_id"
+          ],
+          "refTable": "orders",
+          "refColumns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "orders",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int",
+          "identity": true
+        },
+        {
+          "name": "customer_id",
+          "type": "int"
+        },
+        {
+          "name": "total",
+          "type": "int"
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "nullable": true
+        },
+        {
+          "name": "placed_at",
+          "type": "time"
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "ix_orders_customer_id",
+          "columns": [
+            "customer_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_orders_customer_id_customers",
+          "columns": [
+            "customer_id"
+          ],
+          "refTable": "customers",
+          "refColumns": [
+            "id"
+          ]
+        }
+      ]
+    }
+  ]
+}

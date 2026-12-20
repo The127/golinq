@@ -1,0 +1,275 @@
+// Package precompile rewrites calls like q.Where(func...) into
+// q.WithLambda(tree, args).Where(func...), so the query carries the translated
+// lambda to the call. The rewritten copies reach the go command
+// through its -overlay flag, so the files on disk stay as they are.
+package precompile
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+const linqPackagePath = "golinq/linq"
+
+// generatedImport is the name the rewritten files give package linq. A file
+// that calls q.Where may not import linq itself, and a name of our own can't
+// clash with the file's names.
+const generatedImport = "linqgen"
+
+// lambdaMethods are the methods that take lambdas as their last arguments,
+// by the name of the receiver's type.
+var lambdaMethods = map[string]map[string]bool{
+	"Query": {
+		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true,
+	},
+	"Grouped": {
+		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
+	},
+	"EntityBuilder":     {"HasKey": true, "Property": true, "Ignore": true, "HasIndex": true, "HasMany": true, "HasOne": true},
+	"CollectionBuilder": {"HasForeignKey": true},
+	"ReferenceBuilder":  {"HasForeignKey": true},
+}
+
+// lambdaFunctions are the functions of package linq that take a query first and
+// two key lambdas last. The translations go on the query.
+var lambdaFunctions = map[string]bool{"Join": true, "LeftJoin": true}
+
+// Overlay rewrites every file under directory that passes a lambda to a linq.Query method. It writes
+// the copies and an overlay file into workDirectory and returns the overlay's path.
+func Overlay(directory, workDirectory string) (string, error) {
+	absoluteDirectory, err := filepath.Abs(directory)
+	if err != nil {
+		return "", err
+	}
+	loaded, err := packages.Load(&packages.Config{
+		Dir:   absoluteDirectory,
+		Tests: true,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
+			packages.NeedDeps | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
+	}, "./...")
+	if err != nil {
+		return "", err
+	}
+
+	// A file shows up once per package variant, for example with and without its tests.
+	visited := map[string]bool{}
+	replacements := map[string]string{}
+	for _, pkg := range loaded {
+		if len(pkg.Errors) > 0 {
+			return "", pkg.Errors[0]
+		}
+		for index, file := range pkg.Syntax {
+			path := pkg.CompiledGoFiles[index]
+			if visited[path] || !strings.HasPrefix(path, absoluteDirectory+string(filepath.Separator)) {
+				continue
+			}
+			visited[path] = true
+			rewritten, changed, err := rewriteFile(pkg.Fset, pkg.TypesInfo, pkg.Types, file, path)
+			if err != nil {
+				return "", err
+			}
+			if !changed {
+				continue
+			}
+			copyPath := filepath.Join(workDirectory, fmt.Sprintf("%d_%s", len(replacements), filepath.Base(path)))
+			if err := os.WriteFile(copyPath, rewritten, 0o600); err != nil {
+				return "", err
+			}
+			replacements[path] = copyPath
+		}
+	}
+
+	encoded, err := json.Marshal(map[string]map[string]string{"Replace": replacements})
+	if err != nil {
+		return "", err
+	}
+	overlayPath := filepath.Join(workDirectory, "overlay.json")
+	return overlayPath, os.WriteFile(overlayPath, encoded, 0o600)
+}
+
+// AddFile adds a file to an overlay that Overlay wrote. The file doesn't have
+// to exist on disk, so the command can run a main package that it generates
+// inside your module, where your packages are in reach.
+func AddFile(overlayPath, destination string, content []byte) error {
+	encoded, err := os.ReadFile(overlayPath)
+	if err != nil {
+		return err
+	}
+	var overlay map[string]map[string]string
+	if err := json.Unmarshal(encoded, &overlay); err != nil {
+		return err
+	}
+	copyPath := filepath.Join(filepath.Dir(overlayPath), fmt.Sprintf("added_%d_%s", len(overlay["Replace"]), filepath.Base(destination)))
+	if err := os.WriteFile(copyPath, content, 0o600); err != nil {
+		return err
+	}
+	overlay["Replace"][destination] = copyPath
+	if encoded, err = json.Marshal(overlay); err != nil {
+		return err
+	}
+	return os.WriteFile(overlayPath, encoded, 0o600)
+}
+
+type edit struct {
+	start, end  int
+	replacement string
+}
+
+func rewriteFile(fileSet *token.FileSet, info *types.Info, current *types.Package, file *ast.File, path string) ([]byte, bool, error) {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	typeNames := importQualifier(current, file)
+	var edits []edit
+	var firstError error
+	rewritten := map[*ast.FuncLit]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.FuncLit:
+			// A lambda inside a lambda is part of the translation, not another call to rewrite.
+			return !rewritten[node]
+		case *ast.CallExpr:
+			if firstError != nil {
+				return false
+			}
+			var callEdit *edit
+			var lambdas []*ast.FuncLit
+			callEdit, lambdas, firstError = rewriteCall(fileSet, info, typeNames, node)
+			if callEdit != nil {
+				for _, lambda := range lambdas {
+					rewritten[lambda] = true
+				}
+				edits = append(edits, *callEdit)
+			}
+		}
+		return firstError == nil
+	})
+	if firstError != nil || len(edits) == 0 {
+		return nil, false, firstError
+	}
+	// The import goes on the line of the package clause, so no line moves.
+	importAt := fileSet.Position(file.Name.End()).Offset
+	edits = append(edits, edit{start: importAt, end: importAt, replacement: fmt.Sprintf("; import %s %q", generatedImport, linqPackagePath)})
+	return applyEdits(source, edits), true, nil
+}
+
+// importQualifier names a package the way the file does: not at all for its own
+// package, and by the import's name or alias for the others. It writes the
+// types of the generated code.
+func importQualifier(current *types.Package, file *ast.File) types.Qualifier {
+	return func(other *types.Package) string {
+		if other == current {
+			return ""
+		}
+		for _, imported := range file.Imports {
+			path, _ := strconv.Unquote(imported.Path.Value)
+			if path == other.Path() && imported.Name != nil {
+				return imported.Name.Name
+			}
+		}
+		return other.Name()
+	}
+}
+
+// applyEdits works from the end of the file, so earlier offsets stay valid.
+func applyEdits(source []byte, edits []edit) []byte {
+	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
+	for _, replacement := range edits {
+		source = bytes.Join([][]byte{source[:replacement.start], []byte(replacement.replacement), source[replacement.end:]}, nil)
+	}
+	return source
+}
+
+// calledLinqFunction returns the function or method of package linq that a call
+// invokes, or nil.
+func calledLinqFunction(info *types.Info, call *ast.CallExpr) *types.Func {
+	function := ast.Unparen(call.Fun)
+	switch indexed := function.(type) {
+	case *ast.IndexExpr:
+		function = indexed.X
+	case *ast.IndexListExpr:
+		function = indexed.X
+	}
+	selector, isSelector := function.(*ast.SelectorExpr)
+	if !isSelector {
+		return nil
+	}
+	called, isFunction := info.Uses[selector.Sel].(*types.Func)
+	if !isFunction || called.Pkg() == nil || called.Pkg().Path() != linqPackagePath {
+		return nil
+	}
+	return called
+}
+
+// rewriteCall adds .WithLambda(body, args) for each lambda of a call:
+//
+//	q.Where(fn)            becomes q.WithLambda(body, args).Where(fn)
+//	linq.Join(q, r, f1, f2) becomes linq.Join(q.WithLambda(body1, args1).WithLambda(body2, args2), r, f1, f2)
+//	linq.NewPredicate(fn)  becomes linq.NewPredicate(fn).WithLambda(body, args)
+//
+// The call itself stays as written. The edit adds no line breaks, so line
+// numbers in errors still match the original file. It returns nil if the call
+// needs no rewrite.
+func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Qualifier, call *ast.CallExpr) (*edit, []*ast.FuncLit, error) {
+	called := calledLinqFunction(info, call)
+	if called == nil || len(call.Args) == 0 {
+		return nil, nil, nil
+	}
+	isFunction := receiverName(called) == ""
+	isPredicateConstructor := called.Name() == "NewPredicate" && isFunction
+	isLambdaFunction := lambdaFunctions[called.Name()] && isFunction
+	isLambdaMethod := lambdaMethods[receiverName(called)][called.Name()]
+	if !isPredicateConstructor && !isLambdaMethod && !isLambdaFunction {
+		return nil, nil, nil
+	}
+
+	lambdaCount := 1
+	if isLambdaFunction {
+		lambdaCount = 2
+	}
+	var lambdas []*ast.FuncLit
+	var replacement strings.Builder
+	for _, argument := range call.Args[len(call.Args)-lambdaCount:] {
+		lambda, isLiteral := argument.(*ast.FuncLit)
+		if !isLiteral {
+			if isPredicate(info.TypeOf(argument)) && called.Name() == "Where" {
+				// A predicate was translated where it was created.
+				return nil, nil, nil
+			}
+			return nil, nil, fmt.Errorf("%s: golinq: pass a function literal, because the precompiler can't read a function it can't see. To reuse a condition, create it with linq.NewPredicate", fileSet.Position(argument.Pos()))
+		}
+		lambdaTranslator := newTranslator(fileSet, info, typeNames, generatedImport, lambda)
+		body, args, err := lambdaTranslator.translateBody(lambda)
+		if err != nil {
+			return nil, nil, err
+		}
+		fmt.Fprintf(&replacement, ".WithLambda(%s, %s)", body, args)
+		lambdas = append(lambdas, lambda)
+	}
+	insertAt := fileSet.Position(call.End()).Offset
+	switch {
+	case isLambdaMethod:
+		insertAt = fileSet.Position(methodReceiver(call).End()).Offset
+	case isLambdaFunction:
+		insertAt = fileSet.Position(call.Args[0].End()).Offset
+	}
+	return &edit{start: insertAt, end: insertAt, replacement: replacement.String()}, lambdas, nil
+}
+
+func isPredicate(t types.Type) bool {
+	named, isNamed := t.(*types.Named)
+	return isNamed && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == linqPackagePath && named.Obj().Name() == "Predicate"
+}

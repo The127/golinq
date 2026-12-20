@@ -1,0 +1,105 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"golinq/migrate"
+)
+
+var _ migrate.Dialect = Dialect{}
+
+const (
+	migrationLockName    = "golinq_migrations"
+	migrationLockSeconds = 300
+)
+
+func (Dialect) sqlType(column migrate.Column) (string, error) {
+	if column.SQLType != "" {
+		return column.SQLType, nil
+	}
+	switch column.Type {
+	case migrate.Bool:
+		return "boolean", nil
+	case migrate.SmallInt:
+		return "smallint", nil
+	case migrate.Int:
+		return "int", nil
+	case migrate.BigInt:
+		return "bigint", nil
+	case migrate.Float:
+		return "float", nil
+	case migrate.Double:
+		return "double", nil
+	case migrate.String:
+		switch {
+		case column.MaxLength > 16383:
+			return "longtext", nil
+		case column.MaxLength > 0:
+			return fmt.Sprintf("varchar(%d)", column.MaxLength), nil
+		}
+		return "varchar(255)", nil
+	case migrate.Bytes:
+		return "longblob", nil
+	case migrate.Time:
+		return "datetime(6)", nil
+	}
+	return "", fmt.Errorf("the type %q is not known", column.Type)
+}
+
+func (dialect Dialect) ColumnDefinition(column migrate.Column) (string, error) {
+	definition, err := dialect.sqlType(column)
+	if err != nil {
+		return "", err
+	}
+	if column.Nullable {
+		definition += " NULL"
+	} else {
+		definition += " NOT NULL"
+	}
+	if column.Identity {
+		if column.Default != "" {
+			return "", fmt.Errorf("an identity column can't have a default")
+		}
+		definition += " AUTO_INCREMENT"
+	}
+	if column.Default != "" {
+		definition += " DEFAULT " + column.Default
+	}
+	return definition, nil
+}
+
+// AlterColumn is one statement, because MySQL changes a column by writing it again.
+func (dialect Dialect) AlterColumn(table string, old, new migrate.Column) ([]string, error) {
+	definition, err := dialect.ColumnDefinition(new)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"ALTER TABLE " + dialect.QuoteIdentifier(table) + " MODIFY COLUMN " + dialect.QuoteIdentifier(new.Name) + " " + definition}, nil
+}
+
+func (dialect Dialect) DropForeignKey(table, name string) string {
+	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP FOREIGN KEY " + dialect.QuoteIdentifier(name)
+}
+
+func (dialect Dialect) DropIndex(table, name string) string {
+	return "DROP INDEX " + dialect.QuoteIdentifier(name) + " ON " + dialect.QuoteIdentifier(table)
+}
+
+// TransactionalDDL is false, because MySQL commits after every schema change.
+func (Dialect) TransactionalDDL() bool { return false }
+
+func (Dialect) Lock(ctx context.Context, conn *sql.Conn) (func(context.Context) error, error) {
+	var got sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", migrationLockName, migrationLockSeconds).Scan(&got); err != nil {
+		return nil, err
+	}
+	if !got.Valid || got.Int64 != 1 {
+		return nil, fmt.Errorf("another process held the lock for more than %d seconds", migrationLockSeconds)
+	}
+	return func(ctx context.Context) error {
+		var released sql.NullInt64
+		return conn.QueryRowContext(ctx, "SELECT RELEASE_LOCK(?)", migrationLockName).Scan(&released)
+	}, nil
+}

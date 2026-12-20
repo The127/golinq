@@ -1,0 +1,740 @@
+package linq
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// source is a table in the FROM clause, with the alias that columns use.
+type source struct {
+	alias  string
+	entity *EntityMap
+}
+
+// renderer builds the SQL text. Every constant and captured value becomes an
+// argument, so values never end up in the SQL text. Arguments are bound in the
+// order the SQL text is written, because some databases use positional markers.
+type renderer struct {
+	dialect    Dialect
+	mapping    *Mapping
+	args       []any
+	aliasCount int
+	// rows are the tables of the statement. The first is the table of the
+	// query itself, then come the tables of its joins in order, then the tables
+	// of the subqueries as they are rendered.
+	rows  []source
+	joins []*joinSpec
+	// references are the joins that ManyToOne fields caused. They are found
+	// while the lambdas render, so their SQL is added after the FROM clause.
+	// A reference is the row at the given index, and only rows of the
+	// statement itself can have one, not the rows of a subquery.
+	references       map[referenceKey]int
+	referenceJoins   string
+	topLevel         map[int]bool
+	refusedReference string
+	// inlineNumbers is set while the key of a group renders. The key is in the
+	// column list and in GROUP BY, and the database only sees them as the same
+	// expression if the numbers in them are not arguments.
+	inlineNumbers bool
+	// groupKey is the key of the query after GroupBy, which g.Key reads.
+	groupKey *bound
+	// scope and captured belong to the lambda that is being rendered.
+	scope    map[int]binding
+	captured []any
+}
+
+// binding says what a lambda parameter reads. The shape is the row type of the
+// query, which is a Pair after a join, and first is the number of its first row in rows.
+type binding struct {
+	shape reflect.Type
+	first int
+}
+
+type referenceKey struct {
+	row   int
+	field string
+}
+
+func newRenderer(dialect Dialect, mapping *Mapping, mainEntity *EntityMap) *renderer {
+	r := &renderer{dialect: dialect, mapping: mapping, references: map[referenceKey]int{}, topLevel: map[int]bool{0: true}}
+	r.rows = []source{{alias: r.newAlias(), entity: mainEntity}}
+	return r
+}
+
+func (r *renderer) newAlias() string {
+	alias := fmt.Sprintf("t%d", r.aliasCount)
+	r.aliasCount++
+	return alias
+}
+
+func (r *renderer) bindArgument(value any) string {
+	r.args = append(r.args, value)
+	return r.dialect.Placeholder(len(r.args))
+}
+
+func (r *renderer) quote(name string) string { return r.dialect.QuoteIdentifier(name) }
+
+func (r *renderer) allColumns() string {
+	main := r.rows[0]
+	columns := make([]string, len(main.entity.Fields))
+	for index, field := range main.entity.Fields {
+		columns[index] = r.quote(main.alias) + "." + r.quote(field.Column)
+	}
+	return strings.Join(columns, ", ")
+}
+
+func (r *renderer) fromClause() (string, error) {
+	main := r.rows[0]
+	from := " FROM " + r.quote(main.entity.Table) + " AS " + r.quote(main.alias)
+	for index, join := range r.joins {
+		clause, err := r.joinClause(join, index+1)
+		if err != nil {
+			return "", err
+		}
+		from += clause
+	}
+	return from, nil
+}
+
+// joinClause writes one JOIN. The conditions of the inner query belong in ON.
+func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
+	inner := r.rows[innerRow]
+	r.refusedReference = "in the keys or conditions of a join"
+	defer func() { r.refusedReference = "" }()
+	keyword := " INNER JOIN "
+	if join.nullable {
+		keyword = " LEFT JOIN "
+	}
+	conditions, err := r.keyConditions(join, innerRow)
+	if err != nil {
+		return "", err
+	}
+	for _, where := range join.innerWheres {
+		condition, err := r.renderBodyAt(where, innerRow)
+		if err != nil {
+			return "", err
+		}
+		conditions = append(conditions, condition)
+	}
+	on := conditions[0]
+	if len(conditions) > 1 {
+		on = "(" + strings.Join(conditions, " AND ") + ")"
+	}
+	return keyword + r.quote(inner.entity.Table) + " AS " + r.quote(inner.alias) + " ON " + on, nil
+}
+
+// keyConditions compares the keys. A key that is a struct literal has one
+// condition for each field, matched by field name.
+func (r *renderer) keyConditions(join *joinSpec, innerRow int) ([]string, error) {
+	outer, outerIsStruct := join.outerKey.body.(Projection)
+	inner, innerIsStruct := join.innerKey.body.(Projection)
+	if outerIsStruct != innerIsStruct {
+		return nil, fmt.Errorf("linq: the two keys of a join must both be a value or both be a struct")
+	}
+	if !outerIsStruct {
+		left, err := r.renderBodyAt(join.outerKey, 0)
+		if err != nil {
+			return nil, err
+		}
+		right, err := r.renderBodyAt(join.innerKey, innerRow)
+		if err != nil {
+			return nil, err
+		}
+		return []string{"(" + left + " = " + right + ")"}, nil
+	}
+	conditions := make([]string, 0, len(outer.Items))
+	for _, item := range outer.Items {
+		matching := slices.IndexFunc(inner.Items, func(other ProjectionItem) bool { return other.Field == item.Field })
+		if matching < 0 {
+			return nil, fmt.Errorf("linq: the keys of a join differ, the inner key has no field %s", item.Field)
+		}
+		outerPart, innerPart := join.outerKey, join.innerKey
+		outerPart.body, innerPart.body = item.Value, inner.Items[matching].Value
+		left, err := r.renderBodyAt(outerPart, 0)
+		if err != nil {
+			return nil, err
+		}
+		right, err := r.renderBodyAt(innerPart, innerRow)
+		if err != nil {
+			return nil, err
+		}
+		conditions = append(conditions, "("+left+" = "+right+")")
+	}
+	return conditions, nil
+}
+
+// renderAbsent tests a row of a LEFT JOIN for absence. An absent row has only
+// NULL columns, and a row that matched has a key, so the key is NULL if and only if
+// there was no match.
+func (r *renderer) renderAbsent(node Absent) (string, error) {
+	reading, found := r.scope[node.Source]
+	if !found {
+		return "", fmt.Errorf("linq: a row is tested for absence that is not in scope")
+	}
+	reading, err := r.followPath(reading, node.Path)
+	if err != nil {
+		return "", err
+	}
+	if reading.first < 1 || reading.first > len(r.joins) {
+		return "", fmt.Errorf("linq: only the row of a join can be tested for absence")
+	}
+	key := r.joins[reading.first-1].innerKey
+	if composite, isStruct := key.body.(Projection); isStruct {
+		key.body = composite.Items[0].Value
+	}
+	outerScope, outerCaptured := r.scope, r.captured
+	defer func() { r.scope, r.captured = outerScope, outerCaptured }()
+	rendered, err := r.renderBodyAt(key, reading.first)
+	return "(" + rendered + " IS NULL)", err
+}
+
+// followPath goes from what a lambda parameter reads to what the fields of
+// path lead to. After a join, Left and Right lead to the rows on each side.
+// A ManyToOne field leads to a joined table, and its Row to the row in it.
+func (r *renderer) followPath(reading binding, path []string) (binding, error) {
+	for _, field := range path {
+		left, right, isPair := pairTypes(reading.shape)
+		switch {
+		case isPair && field == "Left":
+			reading = binding{shape: left, first: reading.first}
+		case isPair && field == "Right":
+			reading = binding{shape: right, first: reading.first + rowCount(left)}
+		case isPair:
+			return reading, fmt.Errorf("linq: a joined row has the fields Left and Right, not %s", field)
+		case field == "Row" && reading.shape.Implements(referenceInterface):
+			target, _ := referenceTarget(reading.shape)
+			reading = binding{shape: target, first: reading.first}
+		default:
+			followed, err := r.followReference(reading, field)
+			if err != nil {
+				return reading, err
+			}
+			reading = followed
+		}
+	}
+	return reading, nil
+}
+
+// followReference joins the table that a ManyToOne field of the row points to.
+// Every use of the same field shares one join.
+func (r *renderer) followReference(owner binding, fieldName string) (binding, error) {
+	ownerType := owner.shape
+	if ownerType.Kind() == reflect.Pointer {
+		ownerType = ownerType.Elem()
+	}
+	var field reflect.StructField
+	var target reflect.Type
+	var isReference bool
+	if ownerType.Kind() == reflect.Struct {
+		if field, isReference = ownerType.FieldByName(fieldName); isReference {
+			target, isReference = referenceTarget(field.Type)
+		}
+	}
+	if !isReference {
+		return owner, fmt.Errorf("linq: %s is not a ManyToOne field of %s", fieldName, ownerType.Name())
+	}
+	key := referenceKey{row: owner.first, field: fieldName}
+	if index, joined := r.references[key]; joined {
+		return binding{shape: field.Type, first: index}, nil
+	}
+	switch {
+	case r.refusedReference != "":
+		return owner, fmt.Errorf("linq: %s.%s can't be followed %s. Join the table yourself", ownerType.Name(), fieldName, r.refusedReference)
+	case !r.topLevel[owner.first]:
+		return owner, fmt.Errorf("linq: %s.%s can't be followed from the rows of a subquery. Join the table yourself", ownerType.Name(), fieldName)
+	}
+
+	foreignColumn, err := r.mapping.foreignKeyColumn(ownerType, fieldName)
+	if err != nil {
+		return owner, fmt.Errorf("linq: %w", err)
+	}
+	ownerRow := r.rows[owner.first]
+	targetRow := source{alias: r.newAlias(), entity: r.mapping.forType(target)}
+	keyColumn, err := targetRow.entity.keyColumn(target.Name())
+	if err != nil {
+		return owner, fmt.Errorf("linq: %w", err)
+	}
+	r.rows = append(r.rows, targetRow)
+	index := len(r.rows) - 1
+	r.references[key] = index
+	r.topLevel[index] = true
+	r.referenceJoins += " LEFT JOIN " + r.quote(targetRow.entity.Table) + " AS " + r.quote(targetRow.alias) +
+		" ON (" + r.quote(ownerRow.alias) + "." + r.quote(foreignColumn) + " = " + r.quote(targetRow.alias) + "." + r.quote(keyColumn) + ")"
+	return binding{shape: field.Type, first: index}, nil
+}
+
+// renderBody renders the body of a top-level lambda. Its parameter reads the
+// rows of the query, which start with the table of the query itself.
+func (r *renderer) renderBody(body bound) (string, error) { return r.renderBodyAt(body, 0) }
+
+// renderBodyAt renders a lambda whose parameter reads the rows that start at
+// rows[first]. The conditions and the key of a joined query are written for
+// that query alone, so their rows start at the table of the join.
+func (r *renderer) renderBodyAt(body bound, first int) (string, error) {
+	r.captured = body.args
+	r.scope = map[int]binding{0: {shape: body.rowType, first: first}}
+	return r.render(body.body)
+}
+
+func (r *renderer) render(node Node) (string, error) {
+	switch node := node.(type) {
+	case Field:
+		return r.renderField(node)
+	case Const:
+		return r.renderValue(node.Value)
+	case Param:
+		return r.renderValue(r.captured[node.Index])
+	case Not:
+		operand, err := r.render(node.Operand)
+		return "(NOT " + operand + ")", err
+	case Binary:
+		return r.renderBinary(node)
+	case Call:
+		return r.renderCall(node)
+	case InList:
+		return r.renderInList(node)
+	case Subquery:
+		return r.renderSubquery(node)
+	case Apply:
+		return r.renderApply(node)
+	case Absent:
+		return r.renderAbsent(node)
+	case GroupKey:
+		return r.renderGroupKey(node)
+	case Aggregate:
+		return r.renderAggregate(node)
+	default:
+		return "", fmt.Errorf("linq: cannot render %T here", node)
+	}
+}
+
+func (r *renderer) renderField(node Field) (string, error) {
+	reading, found := r.scope[node.Source]
+	if !found {
+		return "", fmt.Errorf("linq: field %s reads a row that is not in scope", node.Name)
+	}
+	reading, err := r.followPath(reading, node.Path)
+	if err != nil {
+		return "", err
+	}
+	if _, _, isPair := pairTypes(reading.shape); isPair {
+		return "", fmt.Errorf("linq: %s is a joined row, read a column of one side, like p.Right.%s", node.Name, node.Name)
+	}
+	row := r.rows[reading.first]
+	column, found := row.entity.column(node.Name)
+	if !found {
+		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, node.Name)
+	}
+	return r.quote(row.alias) + "." + r.quote(column), nil
+}
+
+var operatorSQL = map[Operator]string{
+	OpEqual: "=", OpNotEqual: "<>", OpLess: "<", OpLessOrEqual: "<=",
+	OpGreater: ">", OpGreaterOrEqual: ">=", OpAnd: "AND", OpOr: "OR",
+	OpAdd: "+", OpSubtract: "-", OpMultiply: "*", OpDivide: "/", OpModulo: "%",
+}
+
+func (r *renderer) renderBinary(node Binary) (string, error) {
+	if node.Op == OpEqual || node.Op == OpNotEqual {
+		if rendered, handled, err := r.renderNullComparison(node); handled {
+			return rendered, err
+		}
+	}
+	left, err := r.render(node.Left)
+	if err != nil {
+		return "", err
+	}
+	right, err := r.render(node.Right)
+	if err != nil {
+		return "", err
+	}
+	if node.Op == OpConcat {
+		return r.dialect.Concat(left, right), nil
+	}
+	if node.Op == OpIntDivide {
+		return r.dialect.IntegerDivide(left, right), nil
+	}
+	symbol, found := operatorSQL[node.Op]
+	if !found {
+		return "", fmt.Errorf("linq: unknown operator %d", node.Op)
+	}
+	return "(" + left + " " + symbol + " " + right + ")", nil
+}
+
+// renderNullComparison turns "x == nil" into IS NULL. SQL's "= NULL" is never
+// true, and the value may only be nil at run time, like a captured pointer.
+func (r *renderer) renderNullComparison(node Binary) (string, bool, error) {
+	operand, other := node.Left, node.Right
+	if !r.isNull(other) {
+		operand, other = other, operand
+		if !r.isNull(other) {
+			return "", false, nil
+		}
+	}
+	rendered, err := r.render(operand)
+	if node.Op == OpEqual {
+		return "(" + rendered + " IS NULL)", true, err
+	}
+	return "(" + rendered + " IS NOT NULL)", true, err
+}
+
+func (r *renderer) isNull(node Node) bool {
+	switch node := node.(type) {
+	case Const:
+		return isNil(node.Value)
+	case Param:
+		return isNil(r.captured[node.Index])
+	}
+	return false
+}
+
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface:
+		return reflected.IsNil()
+	}
+	return false
+}
+
+// likeEscape is the escape character of LIKE patterns. It is not a backslash,
+// because databases disagree on how a backslash in a string literal works.
+const likeEscape = "!"
+
+func (r *renderer) renderCall(node Call) (string, error) {
+	switch node.Func {
+	case FuncToLower, FuncToUpper:
+		operand, err := r.render(node.Args[0])
+		if node.Func == FuncToLower {
+			return "LOWER(" + operand + ")", err
+		}
+		return "UPPER(" + operand + ")", err
+	case FuncContains, FuncHasPrefix, FuncHasSuffix:
+		return r.renderLike(node)
+	}
+	return "", fmt.Errorf("linq: unknown function %d", node.Func)
+}
+
+func (r *renderer) renderLike(node Call) (string, error) {
+	operand, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+	searched, err := r.renderLikeText(node.Args[1])
+	if err != nil {
+		return "", err
+	}
+	pattern := searched
+	if node.Func != FuncHasPrefix {
+		pattern = r.dialect.Concat("'%'", pattern)
+	}
+	if node.Func != FuncHasSuffix {
+		pattern = r.dialect.Concat(pattern, "'%'")
+	}
+	return "(" + operand + " LIKE " + pattern + " ESCAPE '" + likeEscape + "')", nil
+}
+
+// renderLikeText escapes the wildcards of a text we know before the query runs,
+// so searching for "50%" finds a percent sign. A column can't be escaped this way.
+func (r *renderer) renderLikeText(node Node) (string, error) {
+	var value any
+	switch node := node.(type) {
+	case Const:
+		value = node.Value
+	case Param:
+		value = r.captured[node.Index]
+	default:
+		return r.render(node)
+	}
+	if reflected := reflect.ValueOf(value); reflected.Kind() == reflect.String {
+		value = escapeLike(reflected.String())
+	}
+	return r.bindArgument(value), nil
+}
+
+func escapeLike(text string) string {
+	return strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_").Replace(text)
+}
+
+func (r *renderer) renderInList(node InList) (string, error) {
+	list, isParam := node.List.(Param)
+	if !isParam {
+		return "", fmt.Errorf("linq: the list of an IN test must be a captured slice")
+	}
+	elements := reflect.ValueOf(r.captured[list.Index])
+	if elements.Len() == 0 {
+		// "IN ()" is a syntax error, and nothing is in an empty list.
+		return "(1 = 0)", nil
+	}
+	value, err := r.render(node.Value)
+	if err != nil {
+		return "", err
+	}
+	placeholders := make([]string, elements.Len())
+	for index := range placeholders {
+		placeholders[index] = r.bindArgument(elements.Index(index).Interface())
+	}
+	return "(" + value + " IN (" + strings.Join(placeholders, ", ") + "))", nil
+}
+
+// renderApply renders the condition of a captured Predicate. The predicate was
+// translated on its own, so it has its own captured values and its parameter is
+// source 0. Here that parameter reads the rows of the subquery it is used in.
+func (r *renderer) renderApply(node Apply) (string, error) {
+	param, isParam := node.Predicate.(Param)
+	if !isParam {
+		return "", fmt.Errorf("linq: a predicate in a subquery must be a captured value")
+	}
+	predicate, isPredicate := r.captured[param.Index].(translated)
+	if !isPredicate {
+		return "", fmt.Errorf("linq: %T is not a linq.Predicate", r.captured[param.Index])
+	}
+	body, args, err := predicate.translation()
+	if err != nil {
+		return "", err
+	}
+	reading, found := r.scope[node.Source]
+	if !found {
+		return "", fmt.Errorf("linq: a predicate reads a row that is not in scope")
+	}
+	outerScope, outerCaptured := r.scope, r.captured
+	defer func() { r.scope, r.captured = outerScope, outerCaptured }()
+	r.scope, r.captured = map[int]binding{0: reading}, args
+	return r.render(body)
+}
+
+var aggregateFunctions = map[SubqueryKind]string{SubSum: "SUM", SubAvg: "AVG", SubMin: "MIN", SubMax: "MAX"}
+
+func (r *renderer) renderSubquery(node Subquery) (string, error) {
+	if err := r.mapping.validate(node.Entity); err != nil {
+		return "", err
+	}
+	var value string
+	if node.Kind == SubIn {
+		var err error
+		if value, err = r.render(node.Value); err != nil {
+			return "", err
+		}
+	}
+	// The subquery's source stays in scope after it, which does no harm because
+	// the precompiler gives every subquery of a lambda its own source number.
+	subquerySource := source{alias: r.newAlias(), entity: r.mapping.forType(node.Entity)}
+	r.rows = append(r.rows, subquerySource)
+	r.scope[node.Source] = binding{shape: node.Entity, first: len(r.rows) - 1}
+
+	var selected string
+	switch node.Kind {
+	case SubAny:
+		selected = "1"
+	case SubCount:
+		selected = "COUNT(*)"
+	case SubSum, SubAvg, SubMin, SubMax, SubIn:
+		selector, err := r.render(node.Selector)
+		if err != nil {
+			return "", err
+		}
+		selected = selector
+		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate {
+			selected = function + "(" + selector + ")"
+		}
+	default:
+		return "", fmt.Errorf("linq: unknown subquery kind %d", node.Kind)
+	}
+	var conditions []string
+	if node.Via.Name != "" {
+		link, err := r.renderNavigation(node, subquerySource)
+		if err != nil {
+			return "", err
+		}
+		conditions = append(conditions, link)
+	}
+	for _, where := range node.Wheres {
+		condition, err := r.render(where)
+		if err != nil {
+			return "", err
+		}
+		conditions = append(conditions, condition)
+	}
+	statement := "SELECT " + selected + " FROM " + r.quote(subquerySource.entity.Table) + " AS " + r.quote(subquerySource.alias)
+	if len(conditions) > 0 {
+		statement += " WHERE " + strings.Join(conditions, " AND ")
+	}
+
+	switch node.Kind {
+	case SubAny:
+		return "EXISTS (" + statement + ")", nil
+	case SubIn:
+		return "(" + value + " IN (" + statement + "))", nil
+	}
+	return "(" + statement + ")", nil
+}
+
+func (r *renderer) whereClause(wheres []bound) (string, error) {
+	conditions := make([]string, len(wheres))
+	for index, where := range wheres {
+		condition, err := r.renderBody(where)
+		if err != nil {
+			return "", err
+		}
+		conditions[index] = condition
+	}
+	if len(conditions) == 0 {
+		return "", nil
+	}
+	return " WHERE " + strings.Join(conditions, " AND "), nil
+}
+
+func (r *renderer) orderByClause(orders []order) (string, error) {
+	keys := make([]string, len(orders))
+	for index, order := range orders {
+		key, err := r.renderBody(order.key)
+		if err != nil {
+			return "", err
+		}
+		if order.descending {
+			key += " DESC"
+		}
+		keys[index] = key
+	}
+	if len(keys) == 0 {
+		return "", nil
+	}
+	return " ORDER BY " + strings.Join(keys, ", "), nil
+}
+
+// renderNavigation writes the condition that ties the rows of a OneToMany
+// field to the row that has it: their foreign key equals its key.
+func (r *renderer) renderNavigation(node Subquery, child source) (string, error) {
+	owner, found := r.scope[node.Via.Source]
+	if !found {
+		return "", fmt.Errorf("linq: %s reads a row that is not in scope", node.Via.Name)
+	}
+	owner, err := r.followPath(owner, node.Via.Path)
+	if err != nil {
+		return "", err
+	}
+	ownerType := owner.shape
+	if ownerType.Kind() == reflect.Pointer {
+		ownerType = ownerType.Elem()
+	}
+	if _, isMany := collectionTarget(mustField(ownerType, node.Via.Name).Type); !isMany {
+		return "", fmt.Errorf("linq: %s.%s is not a OneToMany field", ownerType.Name(), node.Via.Name)
+	}
+	foreignColumn, err := r.mapping.foreignKeyColumn(ownerType, node.Via.Name)
+	if err != nil {
+		return "", fmt.Errorf("linq: %w", err)
+	}
+	ownerRow := r.rows[owner.first]
+	keyColumn, err := ownerRow.entity.keyColumn(ownerType.Name())
+	if err != nil {
+		return "", fmt.Errorf("linq: %w", err)
+	}
+	return "(" + r.quote(child.alias) + "." + r.quote(foreignColumn) + " = " + r.quote(ownerRow.alias) + "." + r.quote(keyColumn) + ")", nil
+}
+
+// renderValue sends a value as an argument. In the key of a group it writes a
+// number into the SQL instead, which can't carry an injection. Other values
+// have no such form, so the key can't hold them.
+func (r *renderer) renderValue(value any) (string, error) {
+	if !r.inlineNumbers {
+		return r.bindArgument(value), nil
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(reflected.Int(), 10), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.FormatUint(reflected.Uint(), 10), nil
+	case reflect.Float32, reflect.Float64:
+		number := reflected.Float()
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			return "", errors.New("linq: a key of a group can't hold NaN or infinity")
+		}
+		return strconv.FormatFloat(number, 'f', -1, 64), nil
+	}
+	return "", fmt.Errorf("linq: a key of a group can only hold numbers besides columns, not %v. Group by a column and keep the calculation in Select", value)
+}
+
+// groupByClause writes the key of the groups, which is one column per item of the key.
+func (r *renderer) groupByClause(key *bound) (string, error) {
+	if key == nil {
+		return "", nil
+	}
+	r.inlineNumbers = true
+	defer func() { r.inlineNumbers = false }()
+	items := projectionItems(key.body)
+	columns := make([]string, len(items))
+	for index, item := range items {
+		column, err := r.renderBody(bound{body: item.Value, args: key.args, rowType: key.rowType})
+		if err != nil {
+			return "", err
+		}
+		columns[index] = column
+	}
+	return " GROUP BY " + strings.Join(columns, ", "), nil
+}
+
+func (r *renderer) havingClause(conditions []bound) (string, error) {
+	if len(conditions) == 0 {
+		return "", nil
+	}
+	rendered := make([]string, len(conditions))
+	for index, condition := range conditions {
+		text, err := r.renderBody(condition)
+		if err != nil {
+			return "", err
+		}
+		rendered[index] = text
+	}
+	return " HAVING " + strings.Join(rendered, " AND "), nil
+}
+
+// renderGroupKey writes the expression that GroupBy grouped by. It sits in the
+// column list again, and the key's own captured values are the ones it needs.
+func (r *renderer) renderGroupKey(node GroupKey) (string, error) {
+	if r.groupKey == nil {
+		return "", errors.New("linq: g.Key can only be read in a function after GroupBy")
+	}
+	items := projectionItems(r.groupKey.body)
+	_, isStruct := r.groupKey.body.(Projection)
+	var chosen Node
+	switch {
+	case len(node.Path) == 0 && !isStruct:
+		chosen = items[0].Value
+	case len(node.Path) == 0:
+		return "", errors.New("linq: the key of the group has more than one column, read one field of it, like g.Key.UserID")
+	case !isStruct:
+		return "", fmt.Errorf("linq: the key of the group is one value and has no field %s", node.Path[0])
+	default:
+		index := slices.IndexFunc(items, func(item ProjectionItem) bool { return item.Field == node.Path[0] })
+		if index < 0 {
+			return "", fmt.Errorf("linq: the key of the group has no field %s", node.Path[0])
+		}
+		chosen = items[index].Value
+	}
+	outerArgs, outerScope := r.captured, r.scope
+	r.inlineNumbers = true
+	defer func() { r.captured, r.scope, r.inlineNumbers = outerArgs, outerScope, false }()
+	return r.renderBodyAt(bound{body: chosen, args: r.groupKey.args, rowType: r.groupKey.rowType}, 0)
+}
+
+// renderAggregate writes COUNT, SUM and the others over the rows of the group.
+func (r *renderer) renderAggregate(node Aggregate) (string, error) {
+	if node.Kind == SubCount {
+		return "COUNT(*)", nil
+	}
+	function, known := aggregateFunctions[node.Kind]
+	if !known || node.Selector == nil {
+		return "", fmt.Errorf("linq: cannot render the aggregate %d", node.Kind)
+	}
+	selected, err := r.render(node.Selector)
+	return function + "(" + selected + ")", err
+}

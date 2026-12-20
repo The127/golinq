@@ -1,0 +1,27 @@
+package migrate
+
+import (
+	"context"
+	"database/sql"
+)
+
+// Dialect holds everything that differs between databases. The dialect
+// packages of golinq, like dialect/postgres, implement it next to linq.Dialect.
+type Dialect interface {
+	QuoteIdentifier(name string) string
+	// Placeholder returns the marker for the nth argument, counting from 1.
+	Placeholder(position int) string
+	// ColumnDefinition is what follows the name of the column in CREATE TABLE
+	// and ADD COLUMN: the type, NULL or NOT NULL, the identity and the default.
+	ColumnDefinition(column Column) (string, error)
+	// AlterColumn changes a column from old to new.
+	AlterColumn(table string, old, new Column) ([]string, error)
+	DropForeignKey(table, name string) string
+	DropIndex(table, name string) string
+	// TransactionalDDL tells whether the database can undo schema changes. If
+	// it can't, a migration that fails halfway stays half applied.
+	TransactionalDDL() bool
+	// Lock waits until no other process is migrating, and returns the function
+	// that lets the next one go. The lock lives on the connection.
+	Lock(ctx context.Context, conn *sql.Conn) (release func(context.Context) error, err error)
+}

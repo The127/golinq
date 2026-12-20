@@ -1,0 +1,256 @@
+package linq
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"golinq/migrate"
+)
+
+// Snapshot describes the schema of the model: the entities that were added
+// with Entity or Apply, and the ones their navigation properties lead to. It
+// is what the golinq command compares with the last migration.
+func (db *DB) Snapshot() (migrate.Snapshot, error) {
+	mapping := db.mapping
+	mapping.mu.Lock()
+	roots := slices.Clone(mapping.registered)
+	mapping.mu.Unlock()
+
+	var entityTypes []reflect.Type
+	var collect func(reflect.Type) error
+	collect = func(entityType reflect.Type) error {
+		if slices.Contains(entityTypes, entityType) {
+			return nil
+		}
+		if err := mapping.validate(entityType); err != nil {
+			return err
+		}
+		entityTypes = append(entityTypes, entityType)
+		for index := range entityType.NumField() {
+			field := entityType.Field(index)
+			if !field.IsExported() || !fieldIsNavigation(field.Type) {
+				continue
+			}
+			target, err := mapping.navigationTarget(entityType, field.Name)
+			if err != nil {
+				return err
+			}
+			if err := collect(target); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, root := range roots {
+		if err := collect(root); err != nil {
+			return migrate.Snapshot{}, err
+		}
+	}
+
+	var snapshot migrate.Snapshot
+	tableOwners := map[string]reflect.Type{}
+	for _, entityType := range entityTypes {
+		entity := mapping.forType(entityType)
+		if other, taken := tableOwners[entity.Table]; taken {
+			return migrate.Snapshot{}, fmt.Errorf("linq: %s and %s both map to the table %s. Add only one of them to the model", other.Name(), entityType.Name(), entity.Table)
+		}
+		tableOwners[entity.Table] = entityType
+		table, err := mapping.tableOf(entityType)
+		if err != nil {
+			return migrate.Snapshot{}, err
+		}
+		snapshot.Tables = append(snapshot.Tables, table)
+	}
+	if err := mapping.addForeignKeys(&snapshot, entityTypes); err != nil {
+		return migrate.Snapshot{}, err
+	}
+	snapshot.Normalize()
+	return snapshot, nil
+}
+
+// tableOf describes the columns, the key and the indexes of one entity.
+func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) {
+	entity := mapping.forType(entityType)
+	table := migrate.Table{Name: entity.Table}
+	for _, field := range entity.Fields {
+		column, err := columnOf(entityType.Field(field.Index), field)
+		if err != nil {
+			return table, fmt.Errorf("linq: %s.%s: %w", entityType.Name(), field.Name, err)
+		}
+		if field.Name == entity.Key {
+			column.Nullable = false
+			column.Identity = !field.NoIdentity && isIntegerType(column.Type)
+			table.PrimaryKey = []string{field.Column}
+		}
+		table.Columns = append(table.Columns, column)
+	}
+	for _, index := range entity.Indexes {
+		columns := make([]string, len(index.Fields))
+		for position, name := range index.Fields {
+			columns[position], _ = entity.column(name)
+		}
+		table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", entity.Table, columns), Columns: columns, Unique: index.Unique})
+	}
+	return table, nil
+}
+
+var (
+	timeType  = reflect.TypeFor[time.Time]()
+	bytesType = reflect.TypeFor[[]byte]()
+)
+
+// columnOf chooses the logical type of a column from the Go type of its field.
+func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error) {
+	column := migrate.Column{Name: mapped.Column, MaxLength: mapped.MaxLength, SQLType: mapped.SQLType}
+	fieldType := field.Type
+	if fieldType.Kind() == reflect.Pointer {
+		column.Nullable = true
+		fieldType = fieldType.Elem()
+	}
+	if inner, isNull := nullableValue(fieldType); isNull {
+		column.Nullable = true
+		fieldType = inner
+	}
+	columnType, known := logicalType(fieldType)
+	switch {
+	case known:
+		column.Type = columnType
+	case mapped.SQLType != "":
+		// The type is named, so the logical type only has to be something.
+		column.Type = migrate.String
+	default:
+		return column, fmt.Errorf("the SQL type for %s can't be chosen. Name it with the tag `coltype:\"...\"` or HasColumnType", field.Type)
+	}
+	if column.MaxLength > 0 && column.Type != migrate.String {
+		return column, fmt.Errorf("a maximum length only fits a string column, not %s", field.Type)
+	}
+	return column, nil
+}
+
+// nullableValue finds the type inside sql.NullString, sql.Null[T] and the like.
+func nullableValue(fieldType reflect.Type) (reflect.Type, bool) {
+	if fieldType.Kind() != reflect.Struct || !reflect.PointerTo(fieldType).Implements(scannerType) {
+		return nil, false
+	}
+	if _, hasValid := fieldType.FieldByName("Valid"); !hasValid || fieldType.NumField() != 2 {
+		return nil, false
+	}
+	for index := range fieldType.NumField() {
+		if field := fieldType.Field(index); field.Name != "Valid" {
+			return field.Type, true
+		}
+	}
+	return nil, false
+}
+
+func logicalType(fieldType reflect.Type) (migrate.Type, bool) {
+	switch {
+	case fieldType == timeType:
+		return migrate.Time, true
+	case fieldType == bytesType || (fieldType.Kind() == reflect.Slice && fieldType.Elem().Kind() == reflect.Uint8):
+		return migrate.Bytes, true
+	}
+	switch fieldType.Kind() {
+	case reflect.Bool:
+		return migrate.Bool, true
+	case reflect.Int8, reflect.Int16, reflect.Uint8:
+		return migrate.SmallInt, true
+	case reflect.Int, reflect.Int32, reflect.Uint16:
+		return migrate.Int, true
+	case reflect.Int64, reflect.Uint, reflect.Uint32, reflect.Uint64:
+		return migrate.BigInt, true
+	case reflect.Float32:
+		return migrate.Float, true
+	case reflect.Float64:
+		return migrate.Double, true
+	case reflect.String:
+		return migrate.String, true
+	}
+	return "", false
+}
+
+func isIntegerType(columnType migrate.Type) bool {
+	return columnType == migrate.SmallInt || columnType == migrate.Int || columnType == migrate.BigInt
+}
+
+// addForeignKeys adds the constraints that navigation properties imply, and
+// an index for each foreign key unless one already covers it.
+func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes []reflect.Type) error {
+	tableIndex := func(name string) int {
+		return slices.IndexFunc(snapshot.Tables, func(table migrate.Table) bool { return table.Name == name })
+	}
+	for _, ownerType := range entityTypes {
+		for index := range ownerType.NumField() {
+			field := ownerType.Field(index)
+			if !field.IsExported() || !fieldIsNavigation(field.Type) {
+				continue
+			}
+			target, err := mapping.navigationTarget(ownerType, field.Name)
+			if err != nil {
+				return err
+			}
+			foreignColumn, err := mapping.foreignKeyColumn(ownerType, field.Name)
+			if err != nil {
+				return fmt.Errorf("linq: %w", err)
+			}
+			// A ManyToOne holds the foreign key itself, a OneToMany finds it on the other struct.
+			holderType, principalType := ownerType, target
+			if _, isMany := collectionTarget(field.Type); isMany {
+				holderType, principalType = target, ownerType
+			}
+			holder, principal := mapping.forType(holderType), mapping.forType(principalType)
+			principalColumn, err := principal.keyColumn(principalType.Name())
+			if err != nil {
+				return fmt.Errorf("linq: %w", err)
+			}
+			key := migrate.ForeignKey{
+				Name:       constraintName("fk", holder.Table, []string{foreignColumn, principal.Table}),
+				Columns:    []string{foreignColumn},
+				RefTable:   principal.Table,
+				RefColumns: []string{principalColumn},
+			}
+			table := &snapshot.Tables[tableIndex(holder.Table)]
+			if slices.ContainsFunc(table.ForeignKeys, func(other migrate.ForeignKey) bool { return other.Name == key.Name }) {
+				continue
+			}
+			table.ForeignKeys = append(table.ForeignKeys, key)
+			covered := slices.Equal(table.PrimaryKey, key.Columns) || slices.ContainsFunc(table.Indexes, func(other migrate.Index) bool {
+				return len(other.Columns) > 0 && other.Columns[0] == foreignColumn
+			})
+			if !covered {
+				table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", holder.Table, key.Columns), Columns: key.Columns})
+			}
+		}
+	}
+	return nil
+}
+
+// constraintName is prefix_table_columns. Databases cut names at 63 or 64
+// characters, so a long name keeps its start and ends with a hash of the whole.
+func constraintName(prefix, table string, columns []string) string {
+	name := prefix + "_" + table + "_" + strings.Join(columns, "_")
+	if len(name) <= 60 {
+		return name
+	}
+	hash := fnv.New32a()
+	hash.Write([]byte(name))
+	return fmt.Sprintf("%s_%08x", name[:51], hash.Sum32())
+}
+
+// Migrate applies the registered migrations that the database doesn't have
+// yet. Import the package of your migrations, so they register themselves, and
+// call it at startup if you want the program to bring its own database up to
+// date. The dialect has to implement migrate.Dialect, which the ones of golinq do.
+func (db *DB) Migrate(ctx context.Context) error {
+	dialect, canMigrate := db.dialect.(migrate.Dialect)
+	if !canMigrate || db.conn == nil {
+		return errors.New("linq: Migrate needs a connection and a dialect that implements migrate.Dialect")
+	}
+	return migrate.NewMigrator(db.conn, dialect, migrate.Registered()).Update(ctx, "")
+}
