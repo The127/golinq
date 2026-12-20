@@ -611,45 +611,14 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	r.rows = append(r.rows, subquerySource)
 	r.scope[node.Source] = binding{shape: node.Entity, first: len(r.rows) - 1}
 
-	var selected string
-
-	switch node.Kind {
-	case SubAny:
-		selected = "1"
-	case SubCount:
-		selected = "COUNT(*)"
-	case SubSum, SubAvg, SubMin, SubMax, SubIn:
-		selector, err := r.render(node.Selector)
-		if err != nil {
-			return "", err
-		}
-
-		selected = selector
-		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate {
-			selected = function + "(" + selector + ")"
-		}
-	default:
-		return "", fmt.Errorf("linq: unknown subquery kind %d", node.Kind)
+	selected, err := r.subquerySelected(node)
+	if err != nil {
+		return "", err
 	}
 
-	var conditions []string
-
-	if node.Via.Name != "" {
-		link, err := r.renderNavigation(node, subquerySource)
-		if err != nil {
-			return "", err
-		}
-
-		conditions = append(conditions, link)
-	}
-
-	for _, where := range node.Wheres {
-		condition, err := r.render(where)
-		if err != nil {
-			return "", err
-		}
-
-		conditions = append(conditions, condition)
+	conditions, err := r.subqueryConditions(node, subquerySource)
+	if err != nil {
+		return "", err
 	}
 
 	statement := "SELECT " + selected + " FROM " + r.quote(subquerySource.entity.Table) + " AS " + r.quote(subquerySource.alias)
@@ -665,6 +634,55 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	}
 
 	return "(" + statement + ")", nil
+}
+
+// subquerySelected renders what the subquery selects.
+func (r *renderer) subquerySelected(node Subquery) (string, error) {
+	switch node.Kind {
+	case SubAny:
+		return "1", nil
+	case SubCount:
+		return "COUNT(*)", nil
+	case SubSum, SubAvg, SubMin, SubMax, SubIn:
+		selector, err := r.render(node.Selector)
+		if err != nil {
+			return "", err
+		}
+
+		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate {
+			return function + "(" + selector + ")", nil
+		}
+
+		return selector, nil
+	default:
+		return "", fmt.Errorf("linq: unknown subquery kind %d", node.Kind)
+	}
+}
+
+// subqueryConditions renders the link to the surrounding row, if the subquery
+// comes from a navigation, and then its Where conditions.
+func (r *renderer) subqueryConditions(node Subquery, subquerySource source) ([]string, error) {
+	var conditions []string
+
+	if node.Via.Name != "" {
+		link, err := r.renderNavigation(node, subquerySource)
+		if err != nil {
+			return nil, err
+		}
+
+		conditions = append(conditions, link)
+	}
+
+	for _, where := range node.Wheres {
+		condition, err := r.render(where)
+		if err != nil {
+			return nil, err
+		}
+
+		conditions = append(conditions, condition)
+	}
+
+	return conditions, nil
 }
 
 func (r *renderer) whereClause(wheres []bound) (string, error) {
