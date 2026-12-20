@@ -279,6 +279,14 @@ func (property *PropertyBuilder[T]) ValueGeneratedNever() *PropertyBuilder[T] {
 	return property
 }
 
+// IsVersion makes the integer field the version of the row. A Session sets it
+// to 1 on insert and adds 1 on every update, and refuses to update or delete a
+// row that someone else changed in the meantime.
+func (property *PropertyBuilder[T]) IsVersion() *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.Version = true })
+	return property
+}
+
 func (property *PropertyBuilder[T]) change(apply func(*FieldMap)) {
 	for index := range property.builder.entity.Fields {
 		if property.builder.entity.Fields[index].Name == property.name {

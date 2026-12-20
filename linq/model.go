@@ -101,8 +101,22 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 
 	columns := map[string]string{}
 
+	var versions []string
+
 	for _, field := range entity.Fields {
 		fieldType := entityType.Field(field.Index).Type
+		if field.Version {
+			versions = append(versions, field.Name)
+
+			if !isIntegerKind(fieldType.Kind()) {
+				problems = append(problems, fmt.Sprintf("%s.%s is the version, so it must be an integer, not %s", name, field.Name, fieldType))
+			}
+
+			if field.Name == entity.Key {
+				problems = append(problems, fmt.Sprintf("%s.%s can't be the key and the version", name, field.Name))
+			}
+		}
+
 		if !isColumnType(fieldType) {
 			problems = append(problems, fmt.Sprintf("%s.%s of type %s can't be a column. Leave it out with the tag `db:\"-\"`, or make it a navigation property", name, field.Name, fieldType))
 		}
@@ -112,6 +126,10 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 		}
 
 		columns[field.Column] = field.Name
+	}
+
+	if len(versions) > 1 {
+		problems = append(problems, fmt.Sprintf("%s has more than one version field (%s)", name, strings.Join(versions, ", ")))
 	}
 
 	for index := range entityType.NumField() {
@@ -133,6 +151,16 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 	}
 
 	return problems, targets
+}
+
+func isIntegerKind(kind reflect.Kind) bool {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	default:
+		return false
+	}
 }
 
 // isColumnType tells whether a Go type can be read from one column.
