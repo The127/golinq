@@ -69,3 +69,5 @@ Because `Saved` runs before the commit, an error there undoes the save, and goli
 `Committed` runs after the commit. If sending an event fails there, the data is saved already. Keep what must not get lost in the transaction, as a row in an outbox table that you write in `Saved`, and send it from there later.
 
 Note that an interceptor runs for every save of the `DB`. Check the type of the entity first, as in the example above, so it only touches what it should.
+
+To run code for one entity type only, use [triggers](triggers.md). They are built on interceptors.
