@@ -94,6 +94,13 @@ func (builder *EntityBuilder[T]) HasPrimaryKeyName(name string) *EntityBuilder[T
 	return builder
 }
 
+// WithPrimaryKeyError makes SaveChanges return err when a row with the same key
+// exists already. The error still matches ErrUniqueViolation, and errors.As finds the *DatabaseError.
+func (builder *EntityBuilder[T]) WithPrimaryKeyError(err error) *EntityBuilder[T] {
+	builder.entity.PrimaryKeyError = err
+	return builder
+}
+
 // HasNoKey says that the struct has no key. Its rows can be read, but it can't
 // have navigation properties.
 func (builder *EntityBuilder[T]) HasNoKey() *EntityBuilder[T] {
@@ -309,6 +316,14 @@ func (property *PropertyBuilder[T]) HasDefaultValueSQL(expression string) *Prope
 	return property
 }
 
+// WithNotNullError makes SaveChanges return err when a NULL is written to the
+// column, which the database refuses if the column is not nullable. The error
+// still matches ErrNotNullViolation, and errors.As finds the *DatabaseError.
+func (property *PropertyBuilder[T]) WithNotNullError(err error) *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.NotNullError = err })
+	return property
+}
+
 // ValueGeneratedNever stops the database from numbering the rows of an
 // integer key. By default it does, like EF Core.
 func (property *PropertyBuilder[T]) ValueGeneratedNever() *PropertyBuilder[T] {
@@ -342,6 +357,14 @@ type IndexBuilder[T any] struct {
 // IsUnique makes the database refuse two rows with the same values.
 func (index *IndexBuilder[T]) IsUnique() *IndexBuilder[T] {
 	index.change(func(mapped *IndexMap) { mapped.Unique = true })
+	return index
+}
+
+// WithError makes SaveChanges return err, and not a *DatabaseError alone, when
+// a duplicate value violates this index. It has to be unique. The error still
+// matches ErrUniqueViolation, and errors.As finds the *DatabaseError.
+func (index *IndexBuilder[T]) WithError(err error) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Err = err })
 	return index
 }
 
@@ -439,6 +462,16 @@ func (collection *CollectionBuilder[T, C]) HasForeignKey(_ func(C) any) *Collect
 	return collection
 }
 
+// WithError makes SaveChanges return err when this foreign key is violated. The
+// error still matches ErrForeignKeyViolation, and errors.As finds the *DatabaseError.
+func (collection *CollectionBuilder[T, C]) WithError(err error) *CollectionBuilder[T, C] {
+	if collection.name != "" {
+		collection.builder.entity.ForeignKeyErrors[collection.name] = err
+	}
+
+	return collection
+}
+
 // HasConstraintName names the foreign key constraint in the database.
 func (collection *CollectionBuilder[T, C]) HasConstraintName(name string) *CollectionBuilder[T, C] {
 	if collection.name != "" {
@@ -467,6 +500,16 @@ func (reference *ReferenceBuilder[T, R]) HasForeignKey(_ func(T) any) *Reference
 	foreign := namedField(&reference.pendingLambdas, reflect.TypeFor[T](), &reference.builder.problems)
 	if foreign != "" && reference.name != "" {
 		reference.builder.entity.Relations[reference.name] = foreign
+	}
+
+	return reference
+}
+
+// WithError makes SaveChanges return err when this foreign key is violated. The
+// error still matches ErrForeignKeyViolation, and errors.As finds the *DatabaseError.
+func (reference *ReferenceBuilder[T, R]) WithError(err error) *ReferenceBuilder[T, R] {
+	if reference.name != "" {
+		reference.builder.entity.ForeignKeyErrors[reference.name] = err
 	}
 
 	return reference

@@ -62,7 +62,7 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 	}
 
 	if err := tx.Commit(); err != nil {
-		return err
+		return s.db.TranslateError(err)
 	}
 
 	for _, afterCommit := range afterCommits {
@@ -141,7 +141,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 
 		given, err := s.runInsert(ctx, tx, facts, row, statement, arguments, fromDatabase, generatesKey)
 		if err != nil {
-			return nil, err
+			return nil, s.db.translate(err, facts.entity.Table)
 		}
 
 		return func() {
@@ -362,7 +362,7 @@ func (s *Session) rowCondition(tracked *entry, arguments []any) (string, []any) 
 func (s *Session) runChange(ctx context.Context, tx *sql.Tx, tracked *entry, statement string, arguments []any) error {
 	result, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
 	if err != nil {
-		return err
+		return s.db.translate(err, tracked.facts.entity.Table)
 	}
 
 	affected, err := result.RowsAffected()

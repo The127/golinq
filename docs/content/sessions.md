@@ -137,6 +137,10 @@ An entity without a version still fails with a conflict if its row is gone. It d
 
 On MySQL, an update that writes the values that the row has matches no row, and counts as a conflict. This only happens to an entity without a version. Set `clientFoundRows=true` in the connection string to make MySQL count the matched rows.
 
+## Errors
+
+If the database refuses a row, `SaveChanges` rolls back and returns an error that you can test with `errors.Is`, like `linq.ErrUniqueViolation`. You can also give a constraint an error of your own. See [database errors](errors.md).
+
 ## What a session doesn't do
 
 - It doesn't track keyless entities, or entities with a composite key. golinq has no composite keys in the mapping yet.
