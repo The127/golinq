@@ -19,6 +19,8 @@ type DB struct {
 	mapping *Mapping
 	// interceptors hook into SaveChanges, see Intercept.
 	interceptors interceptors
+	// triggers run the triggers of Triggers, as an interceptor.
+	triggers triggerRegistry
 }
 
 // Open returns a DB that runs its queries on conn and writes them for dialect.
