@@ -149,6 +149,10 @@ func code(operation Operation) string {
 	case *AddForeignKey:
 		key := operation.ForeignKey
 		return fmt.Sprintf("m.AddForeignKey(%q, %q, []string{%s}, %q, []string{%s})", key.Name, operation.Table, stringsCode(key.Columns), key.RefTable, stringsCode(key.RefColumns))
+	case *AddCheck:
+		return fmt.Sprintf("m.AddCheck(%q, %q, %q)", operation.Check.Name, operation.Table, operation.Check.Expression)
+	case *DropCheck:
+		return fmt.Sprintf("m.DropCheck(%q, %q)", operation.Name, operation.Table)
 	case *DropForeignKey:
 		return fmt.Sprintf("m.DropForeignKey(%q, %q)", operation.Name, operation.Table)
 	case *Sql:

@@ -43,6 +43,8 @@ type renderer struct {
 	inlineNumbers bool
 	// groupKey is the key of the query after GroupBy, which g.Key reads.
 	groupKey *bound
+	// unqualified writes a column without its table alias, for the CHECK of a table.
+	unqualified bool
 	// scope and captured belong to the lambda that is being rendered.
 	scope    map[int]binding
 	captured []any
@@ -376,6 +378,10 @@ func (r *renderer) renderField(node Field) (string, error) {
 	column, found := row.entity.column(node.Name)
 	if !found {
 		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, node.Name)
+	}
+
+	if r.unqualified {
+		return r.quote(column), nil
 	}
 
 	return r.quote(row.alias) + "." + r.quote(column), nil

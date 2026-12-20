@@ -520,3 +520,77 @@ func TestAStrategyOfYourOwnNamesTheConstraints(t *testing.T) {
 		t.Errorf("got %+v and %v", boats, err)
 	}
 }
+
+// Passenger has CHECK constraints, one written as a function and one as SQL.
+type Passenger struct {
+	ID    int
+	Age   int
+	Name  string
+	Fare  float64
+	Group Money `coltype:"numeric(12,2)"`
+}
+
+type PassengerConfiguration struct{}
+
+func (PassengerConfiguration) Configure(builder *linq.EntityBuilder[Passenger]) {
+	oldest := 150
+
+	builder.HasCheckConstraint("ck_passengers_age", func(p Passenger) bool { return p.Age >= 0 && p.Age < oldest })
+	builder.HasCheckConstraint("ck_passengers_name", func(p Passenger) bool { return p.Name != "" && p.Fare > 0.5 })
+	builder.HasCheckConstraintSQL("ck_passengers_fare", "{{fare}} <= 1000")
+}
+
+type UnwritableCheckConfiguration struct{}
+
+func (UnwritableCheckConfiguration) Configure(builder *linq.EntityBuilder[Passenger]) {
+	limit := Money{Cents: 5}
+
+	builder.HasCheckConstraint("ck_passengers_group", func(p Passenger) bool { return p.Group == limit })
+}
+
+type UnnamedCheckConfiguration struct{}
+
+func (UnnamedCheckConfiguration) Configure(builder *linq.EntityBuilder[Passenger]) {
+	builder.HasCheckConstraintSQL("", "1 = 1")
+}
+
+func TestSnapshotHasTheChecksOfTheModel(t *testing.T) {
+	snapshot := snapshotOf(t, func(db *linq.DB) {
+		if err := db.Apply(PassengerConfiguration{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	got := map[string]string{}
+	for _, check := range tableNamed(t, snapshot, "passengers").Checks {
+		got[check.Name] = check.Expression
+	}
+
+	want := map[string]string{
+		"ck_passengers_age":  "(({{age}} >= 0) AND ({{age}} < 150))",
+		"ck_passengers_name": "(({{name}} <> '') AND ({{fare}} > 0.5))",
+		"ck_passengers_fare": "{{fare}} <= 1000",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestSnapshotRefusesACheckThatItCannotWrite(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{})
+	if err := db.Apply(UnwritableCheckConfiguration{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Snapshot(); err == nil || !strings.Contains(err.Error(), "ck_passengers_group") {
+		t.Errorf("got %v, want an error that names the check", err)
+	}
+}
+
+func TestAConfigurationRefusesACheckWithoutAName(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{})
+
+	if err := db.Apply(UnnamedCheckConfiguration{}); err == nil || !strings.Contains(err.Error(), "needs a name") {
+		t.Errorf("got %v", err)
+	}
+}

@@ -72,6 +72,15 @@ type Index struct {
 	NullsNotDistinct bool `json:"nullsNotDistinct,omitempty"`
 }
 
+// Check is a CHECK constraint of a table. Expression is SQL that every row has
+// to satisfy. It writes a column as {{name}}, and the dialect puts in the
+// quotes of its database, so the same migration runs on every database. A name
+// without the braces works too, where it needs no quotes.
+type Check struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
 // ForeignKey is a foreign key constraint of a table.
 type ForeignKey struct {
 	Name       string   `json:"name"`
@@ -89,6 +98,7 @@ type Table struct {
 	PrimaryKeyName string       `json:"primaryKeyName,omitempty"`
 	Indexes        []Index      `json:"indexes,omitempty"`
 	ForeignKeys    []ForeignKey `json:"foreignKeys,omitempty"`
+	Checks         []Check      `json:"checks,omitempty"`
 }
 
 // Snapshot is the schema that a model describes, or that migrations lead to.
@@ -105,6 +115,7 @@ func (snapshot *Snapshot) Normalize() {
 		table := &snapshot.Tables[tableIndex]
 		slices.SortFunc(table.Indexes, func(a, b Index) int { return compareNames(a.Name, b.Name) })
 		slices.SortFunc(table.ForeignKeys, func(a, b ForeignKey) int { return compareNames(a.Name, b.Name) })
+		slices.SortFunc(table.Checks, func(a, b Check) int { return compareNames(a.Name, b.Name) })
 	}
 }
 

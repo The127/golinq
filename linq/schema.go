@@ -127,6 +127,15 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 		}
 	}
 
+	for _, check := range entity.Checks {
+		described, err := mapping.checkOf(entity, check)
+		if err != nil {
+			return table, fmt.Errorf("linq: %s: %w", entityType.Name(), err)
+		}
+
+		table.Checks = append(table.Checks, described)
+	}
+
 	for _, index := range entity.Indexes {
 		indexed, err := indexOf(entity, index, mapping.constraintNamer())
 		if err != nil {

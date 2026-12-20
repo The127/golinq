@@ -17,6 +17,8 @@ type Dialect interface {
 	// AlterColumn changes a column from old to new.
 	AlterColumn(table string, oldColumn, newColumn Column) ([]string, error)
 	DropForeignKey(table, name string) string
+	// DropCheck writes the statement that drops a CHECK constraint.
+	DropCheck(table, name string) string
 	// CreateIndex writes the statement that creates an index. It returns an
 	// error for an option that the database can't do.
 	CreateIndex(table string, index Index) (string, error)

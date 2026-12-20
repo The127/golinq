@@ -74,6 +74,17 @@ func (builder *Builder) AddForeignKey(name, table string, columns []string, refT
 	builder.add(&AddForeignKey{Table: table, ForeignKey: ForeignKey{Name: name, Columns: columns, RefTable: refTable, RefColumns: refColumns}})
 }
 
+// AddCheck adds a CHECK constraint to a table. The expression is SQL that every
+// row has to satisfy. Write a column as {{name}}, so each database gets its own quotes.
+func (builder *Builder) AddCheck(name, table, expression string) {
+	builder.add(&AddCheck{Table: table, Check: Check{Name: name, Expression: expression}})
+}
+
+// DropCheck drops a CHECK constraint.
+func (builder *Builder) DropCheck(name, table string) {
+	builder.add(&DropCheck{Table: table, Name: name})
+}
+
 // DropForeignKey drops a foreign key.
 func (builder *Builder) DropForeignKey(name, table string) {
 	builder.add(&DropForeignKey{Table: table, Name: name})

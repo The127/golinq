@@ -122,6 +122,11 @@ func (dialect Dialect) AlterColumn(table string, oldColumn, newColumn migrate.Co
 	return statements, nil
 }
 
+// DropCheck writes the statement that drops a CHECK constraint.
+func (dialect Dialect) DropCheck(table, name string) string {
+	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP CONSTRAINT " + dialect.QuoteIdentifier(name)
+}
+
 // DropForeignKey writes the statement that drops a foreign key.
 func (dialect Dialect) DropForeignKey(table, name string) string {
 	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP CONSTRAINT " + dialect.QuoteIdentifier(name)

@@ -30,6 +30,8 @@ type EntityMap struct {
 	ForeignKeyNames map[string]string
 	// PrimaryKeyName is the name of the primary key constraint. Without one, the NamingStrategy chooses.
 	PrimaryKeyName string
+	// Checks are the CHECK constraints that migrations create.
+	Checks []CheckMap
 	// ForeignKeyErrors hold, for each navigation field, the error that a violation of its foreign key becomes.
 	ForeignKeyErrors map[string]error
 	// PrimaryKeyError is the error that a duplicate primary key becomes.
@@ -89,6 +91,16 @@ type IndexMap struct {
 	Err error
 }
 
+// CheckMap is a CHECK constraint that migrations create.
+type CheckMap struct {
+	Name string
+	// Condition is the function that was written, and SQL is the SQL of a check written as text. One of them is set.
+	Condition *bound
+	SQL       string
+	// Err is the error that a row that the check refuses becomes.
+	Err error
+}
+
 // taggedIndexField is a field that the index tag puts in an index.
 type taggedIndexField struct {
 	field      string
@@ -103,6 +115,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied := *entity
 	copied.Fields = slices.Clone(entity.Fields)
 	copied.Indexes = slices.Clone(entity.Indexes)
+	copied.Checks = slices.Clone(entity.Checks)
 	copied.Relations = maps.Clone(entity.Relations)
 	copied.ForeignKeyNames = maps.Clone(entity.ForeignKeyNames)
 	copied.ForeignKeyErrors = maps.Clone(entity.ForeignKeyErrors)

@@ -136,3 +136,30 @@ builder.HasOne(func(m Member) linq.ManyToOne[Team] { return m.Team }).HasConstra
 If you name it on both sides with different names, the model is invalid and the snapshot says so.
 
 Name a primary key with `builder.HasPrimaryKeyName("pk_teams")`, or let the strategy do it with `Naming{NamePrimaryKeys: true}`. MySQL accepts the name and calls every primary key `PRIMARY`. A migration can't rename a primary key. If the name of one changes, `migrations add` refuses, and you write that migration by hand, because databases do it differently.
+
+## Check constraints
+
+A check constraint makes the database refuse a row that breaks a rule. Write the rule in a configuration, like the condition of `Where`:
+
+```go
+func (UserConfiguration) Configure(builder *linq.EntityBuilder[User]) {
+	oldest := 150
+
+	builder.HasCheckConstraint("ck_users_age", func(u User) bool { return u.Age >= 0 && u.Age < oldest })
+}
+```
+
+The name is required. The function reads the fields of one row and nothing else, so no subqueries and no other tables. The values that it captures, like `oldest`, are written into the SQL, so they have to be a string, a bool or a number.
+
+For SQL that the function can't say, write it as text. Put a column in double braces, like `{{age}}`, so each database gets its own quotes:
+
+```go
+builder.HasCheckConstraintSQL("ck_users_name", "length({{name}}) > 1")
+```
+
+The generated migration has `m.AddCheck("ck_users_age", "users", "(({{age}} >= 0) AND ({{age}} < 150))")` and `m.DropCheck(...)`. You can write them by hand too. A change of the rule drops the constraint and adds it again. A new rule fails if rows that exist already break it, so fix those rows in the migration first with `m.Sql`.
+
+MySQL checks constraints from version 8.0.16. Before that, it accepts them and does nothing.
+
+To get your own error when a row breaks a check, see [database errors](errors.md).
+

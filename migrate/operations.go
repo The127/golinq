@@ -55,6 +55,15 @@ type AddForeignKey struct {
 // DropForeignKey drops a foreign key from a table.
 type DropForeignKey struct{ Table, Name string }
 
+// AddCheck adds a CHECK constraint to a table.
+type AddCheck struct {
+	Table string
+	Check Check
+}
+
+// DropCheck drops a CHECK constraint from a table.
+type DropCheck struct{ Table, Name string }
+
 // Sql runs a statement as it is.
 type Sql struct{ Statement string } //nolint:revive // the generated migrations name it Sql
 
@@ -69,4 +78,6 @@ func (*CreateIndex) operation()    {}
 func (*DropIndex) operation()      {}
 func (*AddForeignKey) operation()  {}
 func (*DropForeignKey) operation() {}
+func (*AddCheck) operation()       {}
+func (*DropCheck) operation()      {}
 func (*Sql) operation()            {}

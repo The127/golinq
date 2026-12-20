@@ -164,6 +164,12 @@ func (db *DB) chosenError(failure Failure) error {
 					return field.NotNullError
 				}
 			}
+		case CheckViolation:
+			for _, check := range entity.Checks {
+				if check.Err != nil && entity.Table == failure.Table && check.Name == failure.Constraint {
+					return check.Err
+				}
+			}
 		case ForeignKeyViolation:
 			if chosen := db.chosenForeignKeyError(entityType, failure); chosen != nil {
 				return chosen

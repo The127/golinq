@@ -101,6 +101,55 @@ func (builder *EntityBuilder[T]) WithPrimaryKeyError(err error) *EntityBuilder[T
 	return builder
 }
 
+// HasCheckConstraint adds a CHECK constraint that migrations create: a function
+// that every row has to satisfy, written like the condition of Where.
+//
+//	builder.HasCheckConstraint("ck_users_age", func(u User) bool { return u.Age >= 0 && u.Age < 150 })
+//
+// The function can't read other tables, and the values it captures are written
+// into the SQL, so they have to be a string, a bool or a number. For anything
+// else, use HasCheckConstraintSQL.
+func (builder *EntityBuilder[T]) HasCheckConstraint(name string, _ func(T) bool) *CheckBuilder[T] {
+	condition := builder.takeLambda()
+	condition.rowType = reflect.TypeFor[T]()
+
+	return builder.addCheck(CheckMap{Name: name, Condition: &condition})
+}
+
+// HasCheckConstraintSQL adds a CHECK constraint that is SQL. Write a column as
+// {{name}} where it needs the quotes of the database, like {{age}} >= 0. It ties
+// the migration to the databases that know the SQL.
+func (builder *EntityBuilder[T]) HasCheckConstraintSQL(name, condition string) *CheckBuilder[T] {
+	return builder.addCheck(CheckMap{Name: name, SQL: condition})
+}
+
+func (builder *EntityBuilder[T]) addCheck(check CheckMap) *CheckBuilder[T] {
+	if check.Name == "" {
+		builder.fail("%s: a check constraint needs a name", reflect.TypeFor[T]().Name())
+		return &CheckBuilder[T]{builder: builder, position: -1}
+	}
+
+	builder.entity.Checks = append(slices.Clone(builder.entity.Checks), check)
+
+	return &CheckBuilder[T]{builder: builder, position: len(builder.entity.Checks) - 1}
+}
+
+// CheckBuilder configures a CHECK constraint.
+type CheckBuilder[T any] struct {
+	builder  *EntityBuilder[T]
+	position int
+}
+
+// WithError makes SaveChanges return err when a row violates the check. The
+// error still matches ErrCheckViolation, and errors.As finds the *DatabaseError.
+func (check *CheckBuilder[T]) WithError(err error) *CheckBuilder[T] {
+	if check.position >= 0 {
+		check.builder.entity.Checks[check.position].Err = err
+	}
+
+	return check
+}
+
 // HasNoKey says that the struct has no key. Its rows can be read, but it can't
 // have navigation properties.
 func (builder *EntityBuilder[T]) HasNoKey() *EntityBuilder[T] {
