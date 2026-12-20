@@ -14,6 +14,8 @@ They are the ones of EF Core.
 - A `OneToMany` field has its foreign key in the other struct. The `ManyToOne` field there that points back
   names it. Without one, the key is named after the owner and its key.
 
+A naming strategy changes how the first rule writes names, see [Naming](#naming).
+
 ## Annotations
 
 ```go
@@ -68,3 +70,31 @@ if err := db.Validate(linq.EntityOf[User](), linq.EntityOf[Order]()); err != nil
 ```
 
 The `golinq` command can't do this check, because a configuration type runs when the program starts.
+
+## Naming
+
+By default a table is the snake_case type name plus "s", like `order_lines`, and a column is the snake_case field name, like `created_at`. Pass a naming strategy to `Open` to change that:
+
+```go
+db := linq.Open(conn, dialect, linq.WithNamingStrategy(linq.Naming{
+	Case:        linq.PascalCase,
+	Singular:    true,
+	TablePrefix: "app_",
+}))
+// OrderLine is the table app_OrderLine, and CreatedAt is the column CreatedAt.
+```
+
+The cases are `SnakeCase`, `PascalCase`, `CamelCase`, `LowerCase` and `UpperSnakeCase`. `Singular` leaves out the "s" of the table name. `TablePrefix` goes in front of every table name.
+
+A name that you give wins over the strategy: a `TableName` method, a `db:"..."` tag and `HasColumn`. The names of the indexes and foreign keys that [migrations](migrations.md) make are built from the table and column names, so they follow the strategy.
+
+For other rules, write a type with two methods and pass it in the same way:
+
+```go
+type Shouting struct{}
+
+func (Shouting) TableName(typeName string) string   { return "T_" + strings.ToUpper(typeName) }
+func (Shouting) ColumnName(fieldName string) string { return "C_" + strings.ToUpper(fieldName) }
+```
+
+Note that golinq quotes every name. A name with capital letters is a different name than the lower case one in PostgreSQL, so write it in quotes in your own SQL too. `ConfigureModel` of your [migrations](migrations.md), which the golinq command calls on a database of its own, can't pass an option to `Open`. Call `db.UseNamingStrategy(linq.Naming{...})` first in it instead. It returns an error once a struct is mapped. Choose the strategy before the first query and before the first migration. A new strategy renames every table and column, and the next migration drops and creates them.

@@ -124,7 +124,7 @@ func (entity *EntityMap) column(fieldName string) (string, bool) {
 // one wins. First the conventions, which are the ones of EF Core:
 //
 //   - the table is the snake_case type name plus "s", and a column is the
-//     snake_case field name
+//     snake_case field name. A NamingStrategy changes that, see WithNamingStrategy
 //   - the key is the field ID or <Type>ID, in any letter case
 //   - the foreign key is the name of the navigation field plus the key of the
 //     other type, or the name of the other type plus its key. For a OneToMany
@@ -151,10 +151,11 @@ type Mapping struct {
 	validated map[reflect.Type]error
 	// registered are the entity types of the model, see DB.Entity.
 	registered []reflect.Type
+	naming     NamingStrategy
 }
 
-func newMapping() *Mapping {
-	return &Mapping{entities: map[reflect.Type]*EntityMap{}, validated: map[reflect.Type]error{}}
+func newMapping(naming NamingStrategy) *Mapping {
+	return &Mapping{entities: map[reflect.Type]*EntityMap{}, validated: map[reflect.Type]error{}, naming: naming}
 }
 
 func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
@@ -163,7 +164,7 @@ func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
 
 	entity, found := mapping.entities[entityType]
 	if !found {
-		entity = defaultEntityMap(entityType)
+		entity = mapping.defaultEntityMap(entityType)
 		mapping.entities[entityType] = entity
 	}
 
@@ -193,8 +194,8 @@ type tableNamer interface{ TableName() string }
 
 type keylessMarker interface{ Keyless() }
 
-func defaultEntityMap(entityType reflect.Type) *EntityMap {
-	entity := &EntityMap{Table: snakeCase(entityType.Name()) + "s", Relations: map[string]string{}}
+func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
+	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}}
 
 	instance := reflect.New(entityType).Interface()
 	if namer, hasName := instance.(tableNamer); hasName {
@@ -225,7 +226,7 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 			err    error
 		)
 
-		column := snakeCase(field.Name)
+		column := mapping.naming.ColumnName(field.Name)
 		if tag, found := field.Tag.Lookup("db"); found {
 			if tag == "-" {
 				continue

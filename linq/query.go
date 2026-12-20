@@ -20,8 +20,13 @@ type DB struct {
 }
 
 // Open returns a DB that runs its queries on conn and writes them for dialect.
-func Open(conn *sql.DB, dialect Dialect) *DB {
-	return &DB{conn: conn, dialect: dialect, mapping: newMapping()}
+func Open(conn *sql.DB, dialect Dialect, options ...Option) *DB {
+	db := &DB{conn: conn, dialect: dialect, mapping: newMapping(Naming{})}
+	for _, option := range options {
+		option(db)
+	}
+
+	return db
 }
 
 type order struct {
