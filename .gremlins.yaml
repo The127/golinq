@@ -1,0 +1,19 @@
+unleash:
+  output-statuses: lc
+  exclude-files:
+    # The overlay replaces these files, so a mutant in them would never run.
+    - ^example/
+    - /testdata/
+mutants:
+  invert-assignments:
+    enabled: true
+  invert-bitwise:
+    enabled: true
+  invert-bwassign:
+    enabled: true
+  invert-logical:
+    enabled: true
+  invert-loopctrl:
+    enabled: true
+  remove-self-assignments:
+    enabled: true

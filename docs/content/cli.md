@@ -16,6 +16,20 @@ golinq test -race -count=1 ./...
 
 `golinq` precompiles `./...` of the current directory, whatever package you pass to `go`. [How it works](how-it-works.md) explains what the precompiler does.
 
+## overlay
+
+```sh
+golinq overlay <directory>
+```
+
+Writes the precompiled sources to the directory and prints the flags that make the `go` command use them. It is for a tool that runs `go` itself and can't run through `golinq`, like a mutation tester or a debugger. Put the flags in `GOFLAGS`:
+
+```sh
+GOFLAGS="$(golinq overlay /tmp/golinq-overlay)" the-tool
+```
+
+The flags also make the `go` command read the precompiled files when it measures coverage. The sources are a snapshot, so run the command again after you change a file that has lambdas.
+
 ## migrations add
 
 ```sh

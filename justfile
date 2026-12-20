@@ -9,7 +9,7 @@ test:
     mkdir -p coverage
     go run ./cmd/golinq test -race -count=1 -coverpkg=golinq/... -coverprofile=coverage/unit.out ./...
 
-# Mutation-test the Go code committed since the branch split off from base, in a clean worktree, as .gremlins.yaml says.
+# Mutation-test the Go code committed since the branch split off from base, in a clean worktree, as .gremlins.yaml says. Gremlins runs go test itself, so it gets the precompiled sources through GOFLAGS.
 mutate $base="origin/main":
     #!/usr/bin/env sh
     set -eu
@@ -18,10 +18,13 @@ mutate $base="origin/main":
         exit 0
     fi
     worktree=$(mktemp -d)
-    trap 'git worktree remove --force "$worktree"' EXIT
+    tools=$(mktemp -d)
+    trap 'git worktree remove --force "$worktree"; rm -rf "$tools"' EXIT
     git worktree add --quiet --detach "$worktree" HEAD
     cd "$worktree"
-    go tool gremlins unleash --diff "$base"
+    go build -o "$tools/golinq" ./cmd/golinq
+    go build -o "$tools/gremlins" github.com/go-gremlins/gremlins/cmd/gremlins
+    GOFLAGS=$("$tools/golinq" overlay "$tools/overlay") "$tools/gremlins" unleash --diff "$base"
 
 # Build and vet the Go code.
 vet:
