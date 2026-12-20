@@ -12,6 +12,35 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # The tests that need a database run against these two servers.
+    services:
+      postgres:
+        image: postgres:18.1
+        env:
+          POSTGRES_PASSWORD: pg
+          POSTGRES_DB: golinq
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: pw
+          MYSQL_DATABASE: golinq
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ppw"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GOLINQ_PG: postgres://postgres:pg@localhost:5432/golinq?sslmode=disable
+      GOLINQ_MYSQL: root:pw@tcp(localhost:3306)/golinq?parseTime=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
