@@ -57,7 +57,7 @@ What the model can say about columns:
 - `coltype:"..."` or `HasColumnType("...")` names the SQL type
 - `default:"..."` or `HasDefaultValueSQL("...")` gives the column a default that is a SQL expression, like `default:"now()"`. `HasDefaultValue(value)` takes a string, a bool or a number instead, and writes the literal for you. MySQL wants an expression that is not a plain value in parentheses, like `default:"(uuid())"`
 - `db:"code,key,noidentity"` or `ValueGeneratedNever()` turns off the generated numbers of an integer key
-- `HasIndex(...).IsUnique()` adds an index. Foreign keys and an index on each of them come from the navigation properties
+- `index:"name"` puts a field in an index, and `HasIndex(...)` does it in a configuration. See [Indexes](#indexes). Foreign keys and an index on each of them come from the navigation properties
 
 A program can also bring its own database up to date. Import the migrations package for its effect, then call `db.Migrate(ctx)`.
 
@@ -69,3 +69,51 @@ Things to know:
 - A renamed field looks like a dropped column and a new one. The generated file says so in a comment, so you can change it to `RenameColumn` before the data is lost
 - Changing a primary key is refused. Write that migration by hand
 - Two structs that map to one table are an error
+
+## Indexes
+
+Mark a field with `index`. Fields that share a name make one index, in the order of the fields. Without a name, each field gets an index of its own.
+
+```go
+type Post struct {
+	ID      int
+	Title   string    `index:"ix_posts_search,unique"`
+	Created time.Time `index:"ix_posts_search,desc"`
+	Slug    string    `index:",method=hash"`
+}
+```
+
+The options are `unique`, `desc` for the column, `method=...` and `ops=...` for the operator class of the column. For more, use a configuration. It reads like EF Core's:
+
+```go
+builder.HasIndex(func(p Post) any { return p.Title }).
+	HasDatabaseName("ix_posts_title").
+	IsUnique().
+	HasMethod("btree").
+	HasOperators("text_pattern_ops").
+	IncludeProperties(func(p Post) any { return p.Author }).
+	HasFilter("deleted_at IS NULL").
+	AreNullsDistinct(false)
+
+builder.HasIndex(func(p Post) any { return postByAuthorAndDate{Author: p.Author, Created: p.Created} }).
+	IsDescending(false, true)
+```
+
+`IsDescending` and `HasOperators` take one value for each field, in order. Write `""` for a field without an operator class.
+
+Not every database can do all of it. A migration with an option that its database can't do fails with an error, and doesn't leave the option out.
+
+| Option | PostgreSQL | MySQL |
+| --- | --- | --- |
+| `HasMethod` | `btree`, `hash`, `gin`, `gist`, `spgist`, `brin` | `btree`, `hash`, `fulltext`, `spatial` |
+| `IsDescending` | yes | yes (8.0 and later) |
+| `HasOperators` | yes | no |
+| `IncludeProperties` | yes | no |
+| `HasFilter` | yes | no |
+| `AreNullsDistinct(false)` | yes (15 and later) | no |
+
+A `gin` index on text needs an extension like `pg_trgm`, and its operator class, like `gin_trgm_ops`. Create the extension with `m.Sql` in a migration first.
+
+An index with a filter, or with a method other than `btree` and `hash`, doesn't count as the index of a foreign key. golinq adds a plain one next to it.
+
+A change to an option drops the index and creates it again. golinq doesn't know indexes on expressions, like `lower(email)`. Create them with `m.Sql("CREATE INDEX ...")`. The snapshot doesn't see them.

@@ -50,10 +50,26 @@ type Column struct {
 }
 
 // Index is an index of a table.
+//
+// The fields after Unique are for what only some databases can do. A dialect
+// that can't write one of them refuses the index with an error.
 type Index struct {
 	Name    string   `json:"name"`
 	Columns []string `json:"columns"`
 	Unique  bool     `json:"unique,omitempty"`
+	// Method is how the database stores the index, like "gin" or "hash" in
+	// Postgres, and "fulltext", "spatial", "btree" or "hash" in MySQL.
+	Method string `json:"method,omitempty"`
+	// Descending names the columns that are sorted from the highest to the lowest.
+	Descending []string `json:"descending,omitempty"`
+	// Operators gives a column the operator class that Postgres should use, like "gin_trgm_ops".
+	Operators map[string]string `json:"operators,omitempty"`
+	// Include names columns that the index stores without sorting by them.
+	Include []string `json:"include,omitempty"`
+	// Filter is a SQL condition, so the index only has the rows that match it.
+	Filter string `json:"filter,omitempty"`
+	// NullsNotDistinct makes a unique index treat two NULLs as equal.
+	NullsNotDistinct bool `json:"nullsNotDistinct,omitempty"`
 }
 
 // ForeignKey is a foreign key constraint of a table.

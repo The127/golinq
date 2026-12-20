@@ -173,8 +173,11 @@ func (builder *EntityBuilder[T]) fieldName() string {
 
 // fieldNames reads the fields that the next function names, one or a struct literal of them.
 func (builder *EntityBuilder[T]) fieldNames() []string {
-	body := builder.takeLambda().body
-	rowType := reflect.TypeFor[T]()
+	return fieldNamesOf(&builder.pendingLambdas, reflect.TypeFor[T](), &builder.problems)
+}
+
+func fieldNamesOf(lambdas *pendingLambdas, rowType reflect.Type, problems *[]error) []string {
+	body := lambdas.takeLambda().body
 
 	items := []ProjectionItem{{Value: body}}
 	if projection, isStruct := body.(Projection); isStruct {
@@ -185,12 +188,12 @@ func (builder *EntityBuilder[T]) fieldNames() []string {
 	for _, item := range items {
 		field, isField := item.Value.(Field)
 		if !isField || field.Source != 0 || len(field.Path) > 0 {
-			builder.fail("a function must return a field of its parameter, or a struct literal of them, like func(a Author) any { return a.Code }")
+			*problems = append(*problems, errors.New("a function must return a field of its parameter, or a struct literal of them, like func(a Author) any { return a.Code }"))
 			return nil
 		}
 
 		if _, found := rowType.FieldByName(field.Name); !found {
-			builder.fail("%s has no field %s", rowType.Name(), field.Name)
+			*problems = append(*problems, fmt.Errorf("%s has no field %s", rowType.Name(), field.Name))
 			return nil
 		}
 
@@ -323,17 +326,85 @@ func (property *PropertyBuilder[T]) change(apply func(*FieldMap)) {
 
 // IndexBuilder configures an index.
 type IndexBuilder[T any] struct {
+	pendingLambdas
 	builder  *EntityBuilder[T]
 	position int
 }
 
 // IsUnique makes the database refuse two rows with the same values.
 func (index *IndexBuilder[T]) IsUnique() *IndexBuilder[T] {
-	if index.position >= 0 {
-		index.builder.entity.Indexes[index.position].Unique = true
+	index.change(func(mapped *IndexMap) { mapped.Unique = true })
+	return index
+}
+
+// HasDatabaseName names the index. Without a name, migrations make one from the table and the columns.
+func (index *IndexBuilder[T]) HasDatabaseName(name string) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Name = name })
+	return index
+}
+
+// HasMethod says how the database stores the index. Postgres has "btree", "hash",
+// "gin", "gist", "spgist" and "brin". MySQL has "btree", "hash", "fulltext" and "spatial".
+func (index *IndexBuilder[T]) HasMethod(method string) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Method = method })
+	return index
+}
+
+// IsDescending sorts columns from the highest to the lowest. Give one bool for
+// each field of the index, in order, like IsDescending(false, true).
+func (index *IndexBuilder[T]) IsDescending(descending ...bool) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Descending = descending })
+	return index
+}
+
+// HasOperators gives each field of the index its operator class, like "gin_trgm_ops",
+// in order. Write "" for a field that has none. Postgres only.
+func (index *IndexBuilder[T]) HasOperators(operatorClasses ...string) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Operators = operatorClasses })
+	return index
+}
+
+// HasFilter keeps only the rows that match the SQL condition in the index, like "deleted_at IS NULL".
+// It ties the migration to the databases that have partial indexes, which is Postgres.
+func (index *IndexBuilder[T]) HasFilter(condition string) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.Filter = condition })
+	return index
+}
+
+// AreNullsDistinct says whether a unique index sees two NULLs as different values,
+// which is what databases do by default. Pass false for Postgres 15's NULLS NOT DISTINCT.
+func (index *IndexBuilder[T]) AreNullsDistinct(distinct bool) *IndexBuilder[T] {
+	index.change(func(mapped *IndexMap) { mapped.NullsNotDistinct = !distinct })
+	return index
+}
+
+// WithLambda is what the precompiler puts in front of a call that takes a
+// function. Don't call it yourself.
+func (index *IndexBuilder[T]) WithLambda(body Node, args func() []any) *IndexBuilder[T] {
+	index.addLambda(body, args)
+	return index
+}
+
+// IncludeProperties stores more fields in the index, without sorting by them.
+// The function returns one field, or a struct literal of fields, like HasIndex.
+// Postgres only.
+func (index *IndexBuilder[T]) IncludeProperties(_ func(T) any) *IndexBuilder[T] {
+	names := fieldNamesOf(&index.pendingLambdas, reflect.TypeFor[T](), &index.builder.problems)
+	for _, name := range names {
+		if !index.builder.mapped(name) {
+			return index
+		}
 	}
 
+	index.change(func(mapped *IndexMap) { mapped.Include = append(slices.Clone(mapped.Include), names...) })
+
 	return index
+}
+
+func (index *IndexBuilder[T]) change(apply func(*IndexMap)) {
+	if index.position >= 0 {
+		apply(&index.builder.entity.Indexes[index.position])
+	}
 }
 
 // CollectionBuilder configures a OneToMany field of T that holds rows of C.

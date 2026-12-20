@@ -41,12 +41,9 @@ func statementsOf(dialect Dialect, operation Operation) ([]string, error) {
 	case *AlterColumn:
 		return dialect.AlterColumn(operation.Table, operation.Old, operation.New)
 	case *CreateIndex:
-		unique := ""
-		if operation.Index.Unique {
-			unique = "UNIQUE "
-		}
+		statement, err := dialect.CreateIndex(operation.Table, operation.Index)
 
-		return []string{"CREATE " + unique + "INDEX " + quote(operation.Index.Name) + " ON " + quote(operation.Table) + " (" + quoteAll(dialect, operation.Index.Columns) + ")"}, nil
+		return []string{statement}, err
 	case *DropIndex:
 		return []string{dialect.DropIndex(operation.Table, operation.Name)}, nil
 	case *AddForeignKey:
