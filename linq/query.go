@@ -226,7 +226,7 @@ func (q Query[T]) ToList(ctx context.Context) ([]T, error) {
 			destinations[index] = reflect.ValueOf(row).Elem().Field(field.Index).Addr().Interface()
 		}
 
-		return destinations
+		return destinationsFor(q.db.dialect, destinations)
 	})
 	if err != nil {
 		return nil, err
@@ -410,7 +410,7 @@ func (p Projected[R]) ToList(ctx context.Context) ([]R, error) {
 			destinations[index] = reflect.ValueOf(row).Elem().FieldByName(item.Field).Addr().Interface()
 		}
 
-		return destinations
+		return destinationsFor(p.db.dialect, destinations)
 	})
 }
 

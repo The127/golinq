@@ -193,6 +193,8 @@ func logicalType(fieldType reflect.Type) (migrate.Type, bool) {
 	switch {
 	case fieldType == timeType:
 		return migrate.Time, true
+	case isUUIDType(fieldType):
+		return migrate.UUID, true
 	case fieldType == bytesType || (fieldType.Kind() == reflect.Slice && fieldType.Elem().Kind() == reflect.Uint8):
 		return migrate.Bytes, true
 	}

@@ -335,7 +335,7 @@ func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldNam
 
 		statement := "SELECT " + strings.Join(columns, ", ") + " FROM " + quote(entity.Table) +
 			" WHERE " + quote(column) + " IN (" + strings.Join(placeholders, ", ") + ")" + orderBy
-		if err := db.scanEntities(ctx, entity, entityType, statement, chunk, &result); err != nil {
+		if err := db.scanEntities(ctx, entity, entityType, statement, argumentsFor(db.dialect, chunk), &result); err != nil {
 			return reflect.Value{}, err
 		}
 	}
@@ -358,7 +358,7 @@ func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType re
 			destinations[index] = row.Field(field.Index).Addr().Interface()
 		}
 
-		if err := rows.Scan(destinations...); err != nil {
+		if err := rows.Scan(destinationsFor(db.dialect, destinations)...); err != nil {
 			return err
 		}
 

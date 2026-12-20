@@ -45,3 +45,6 @@ func (Dialect) Paging(take, skip *int) string {
 
 	return clause
 }
+
+// BinaryUUIDs makes linq send and read a UUID as the 16 bytes of a binary(16) column.
+func (Dialect) BinaryUUIDs() bool { return true }

@@ -36,7 +36,7 @@ func writeOperations(source *strings.Builder, operations []Operation) {
 
 var typeNames = map[Type]string{
 	Bool: "Bool", SmallInt: "SmallInt", Int: "Int", BigInt: "BigInt", Float: "Float",
-	Double: "Double", String: "String", Bytes: "Bytes", Time: "Time",
+	Double: "Double", String: "String", Bytes: "Bytes", UUID: "UUID", Time: "Time",
 }
 
 func typeCode(columnType Type) string {

@@ -3,7 +3,10 @@ package linq_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -38,11 +41,13 @@ var sessionSchemas = map[string][]string{
 		`CREATE TABLE accounts (id serial PRIMARY KEY, owner text NOT NULL, balance int NOT NULL, note text, version int NOT NULL)`,
 		`CREATE TABLE tags (id serial PRIMARY KEY, label text NOT NULL)`,
 		`CREATE TABLE stock_levels (warehouse text NOT NULL, quantity int NOT NULL)`,
+		`CREATE TABLE documents (id uuid PRIMARY KEY, title text NOT NULL, parent_id uuid NULL)`,
 	},
 	"mysql": {
 		`CREATE TABLE accounts (id int AUTO_INCREMENT PRIMARY KEY, owner varchar(255) NOT NULL, balance int NOT NULL, note varchar(255) NULL, version int NOT NULL)`,
 		`CREATE TABLE tags (id int AUTO_INCREMENT PRIMARY KEY, label varchar(255) NOT NULL)`,
 		`CREATE TABLE stock_levels (warehouse varchar(255) NOT NULL, quantity int NOT NULL)`,
+		`CREATE TABLE documents (id binary(16) PRIMARY KEY, title varchar(255) NOT NULL, parent_id binary(16) NULL)`,
 	},
 }
 
@@ -751,6 +756,106 @@ func TestEveryWayOfReadingARowReturnsTheSamePointer(t *testing.T) {
 		// assert
 		if errFirst != nil || fromFirst != fromFind || fromList != fromFind {
 			t.Errorf("Find %p, First %p, ToList %p, want one pointer", fromFind, fromFirst, fromList)
+		}
+	})
+}
+
+// documentID is a UUID like the one of github.com/google/uuid: 16 bytes that
+// a driver sends as text.
+type documentID [16]byte
+
+func (id documentID) Value() (driver.Value, error) {
+	text := hex.EncodeToString(id[:])
+
+	return fmt.Sprintf("%s-%s-%s-%s-%s", text[0:8], text[8:12], text[12:16], text[16:20], text[20:]), nil
+}
+
+func (id *documentID) Scan(source any) error {
+	text, _ := source.(string)
+	if bytes, isBytes := source.([]byte); isBytes {
+		text = string(bytes)
+	}
+
+	clean := make([]byte, 0, 32)
+
+	for _, character := range []byte(text) {
+		if character != '-' {
+			clean = append(clean, character)
+		}
+	}
+
+	_, err := hex.Decode(id[:], clean)
+
+	return err
+}
+
+type document struct {
+	ID       documentID `db:"id,key"`
+	Title    string
+	ParentID *documentID
+}
+
+var (
+	firstDocumentID  = documentID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	secondDocumentID = documentID{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1}
+)
+
+func TestUUIDKeyIsInsertedUpdatedFoundAndQueried(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		ctx := context.Background()
+		writer := db.NewSession()
+		parent := &document{ID: secondDocumentID, Title: "parent"}
+		child := &document{ID: firstDocumentID, Title: "child", ParentID: &parent.ID}
+
+		if err := writer.Add(parent); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := writer.Add(child); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := writer.SaveChanges(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		reader := db.NewSession()
+
+		found, err := reader.Source[document]().Find(ctx, firstDocumentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found.Title = "renamed"
+
+		if err := reader.SaveChanges(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		queried, err := db.Source[document]().Where(func(d document) bool { return d.ID == firstDocumentID }).First(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if queried.Title != "renamed" || queried.ID != firstDocumentID || queried.ParentID == nil || *queried.ParentID != secondDocumentID {
+			t.Errorf("got %+v, want the renamed child of the parent", queried)
+		}
+
+		orphan, err := db.Source[document]().Where(func(d document) bool { return d.ID == secondDocumentID }).First(ctx)
+		if err != nil || orphan.ParentID != nil {
+			t.Errorf("got %+v and %v, want a NULL parent to read as nil", orphan, err)
+		}
+	})
+}
+
+func TestAddRefusesAnEmptyUUIDKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		err := db.NewSession().Add(&document{Title: "no id"})
+
+		// assert
+		if err == nil {
+			t.Error("got no error for a UUID key that is empty")
 		}
 	})
 }

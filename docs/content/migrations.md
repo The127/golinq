@@ -45,7 +45,9 @@ m.CreateIndex("ix_customers_email", "customers", "email").Unique()
 m.Sql("UPDATE customers SET name = lower(name)")
 ```
 
-The types are `Bool`, `SmallInt`, `Int`, `BigInt`, `Float`, `Double`, `String`, `Bytes` and `Time`.
+The types are `Bool`, `SmallInt`, `Int`, `BigInt`, `Float`, `Double`, `String`, `Bytes`, `UUID` and `Time`.
+
+A field whose type is an array of 16 bytes and has a `Scan` method, like `uuid.UUID` of `github.com/google/uuid`, is a `UUID`. It is a `uuid` column in Postgres and a `binary(16)` in MySQL. golinq sends and reads the 16 bytes itself on MySQL, so you use the same Go type on both. A `NOT NULL` UUID column that you add to a table with rows needs a `.Default(...)`, because the two databases don't write an empty UUID the same way.
 Use `.ColumnType("numeric(12,2)")` for a column that needs a type of one database.
 Columns are `NOT NULL` unless you add `.Null()`. A pointer or a `sql.Null*` field makes a nullable column.
 
