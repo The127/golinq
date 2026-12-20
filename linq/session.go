@@ -1,7 +1,6 @@
 package linq
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -32,9 +31,9 @@ func (conflict *ConcurrencyError) Is(target error) bool { return target == ErrCo
 // attached, notices what you changed in them, and writes the changes in one
 // transaction when you call SaveChanges.
 //
-// A Session returns the same pointer for the same row, so a change made through
-// one query shows in the others. Queries that don't go through a Session, like
-// ToList, return copies and track nothing.
+// Read through Source. A Session returns the same pointer for the same row, so a
+// change made through one query shows in the others. Queries that don't go
+// through a Session, or that call AsNoTracking, return copies and track nothing.
 //
 // A Session is not safe for concurrent use. Make one for each unit of work,
 // like a request, and don't keep it for long.
@@ -80,31 +79,6 @@ type entityFacts struct {
 	key        FieldMap
 	// version is nil if the entity has no version field.
 	version *FieldMap
-}
-
-// Load runs the query and tracks the rows. If the Session tracks a row
-// already, Load returns that pointer, and it doesn't touch the changes you made
-// to it. The entity needs a key.
-//
-// Load only works on a query of entities. After Select the rows are not
-// entities, so use ToList. Related rows that Include loads are not tracked.
-func (s *Session) Load[T any](ctx context.Context, query Query[T]) ([]*T, error) {
-	facts, err := s.factsOf(reflect.TypeFor[T]())
-	if err != nil {
-		return nil, err
-	}
-
-	rows, err := query.ToList(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	tracked := make([]*T, len(rows))
-	for index := range rows {
-		tracked[index], _ = s.trackRead(facts, reflect.ValueOf(&rows[index])).pointer.Interface().(*T)
-	}
-
-	return tracked, nil
 }
 
 // Add tracks a new entity. SaveChanges inserts it, and then sets its key if the

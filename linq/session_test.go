@@ -98,7 +98,7 @@ func readAccount(t *testing.T, conn *sql.DB, id int) (accountRow, bool) {
 func loadAccounts(t *testing.T, db *linq.DB, session *linq.Session) map[string]*account {
 	t.Helper()
 
-	loaded, err := session.Load(context.Background(), db.Source[account]())
+	loaded, err := session.Source[account]().ToList(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +111,14 @@ func loadAccounts(t *testing.T, db *linq.DB, session *linq.Session) map[string]*
 	return byOwner
 }
 
-func TestLoadReturnsTheSamePointerForTheSameRow(t *testing.T) {
+func TestSourceReturnsTheSamePointerForTheSameRow(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
 		// arrange
 		session := db.NewSession()
 		first := loadAccounts(t, db, session)
 
 		// act
-		second, err := session.Load(context.Background(), db.Source[account]().Where(func(a account) bool { return a.Owner == "ann" }))
+		second, err := session.Source[account]().Where(func(a account) bool { return a.Owner == "ann" }).ToList(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestLoadReturnsTheSamePointerForTheSameRow(t *testing.T) {
 	})
 }
 
-func TestLoadDoesNotShareRowsBetweenSessions(t *testing.T) {
+func TestSourceDoesNotShareRowsBetweenSessions(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
 		// act
 		first := loadAccounts(t, db, db.NewSession())
@@ -482,7 +482,7 @@ func TestEntityWithoutVersionFailsWhenItsRowIsGone(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
 		// arrange
 		session := db.NewSession()
-		tags, err := session.Load(context.Background(), db.Source[tag]())
+		tags, err := session.Source[tag]().ToList(context.Background())
 		if err != nil || len(tags) != 1 {
 			t.Fatalf("got %v and %v", tags, err)
 		}
@@ -506,7 +506,7 @@ func TestEntityWithoutVersionIsUpdatedByItsKey(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
 		// arrange
 		session := db.NewSession()
-		tags, _ := session.Load(context.Background(), db.Source[tag]())
+		tags, _ := session.Source[tag]().ToList(context.Background())
 
 		// act
 		tags[0].Label = "blue"
@@ -552,7 +552,7 @@ func TestFailedSaveChangesRollsBackEveryChange(t *testing.T) {
 func TestLoadRefusesAnEntityWithoutKey(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
 		// act
-		_, err := db.NewSession().Load(context.Background(), db.Source[stockLevel]())
+		_, err := db.NewSession().Source[stockLevel]().ToList(context.Background())
 
 		// assert
 		if err == nil {
@@ -646,6 +646,111 @@ func TestAttachRefusesASecondEntityWithTheSameKey(t *testing.T) {
 		// assert
 		if err == nil {
 			t.Error("two instances of one row must not be tracked")
+		}
+	})
+}
+
+func TestFindReturnsTheTrackedPointerAndReadsAnUnknownRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		first, err := session.Source[account]().Find(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		second, err := session.Source[account]().Find(context.Background(), 1)
+
+		// assert
+		if err != nil || second != first || first.Owner != "ann" {
+			t.Errorf("got %p, %v, want the pointer %p of ann", second, err, first)
+		}
+	})
+}
+
+func TestFindReturnsNotFoundForAMissingRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		_, err := db.NewSession().Source[account]().Find(context.Background(), 99)
+
+		// assert
+		if !errors.Is(err, linq.ErrNotFound) {
+			t.Errorf("got %v, want ErrNotFound", err)
+		}
+	})
+}
+
+func TestFindRefusesAKeyOfTheWrongType(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		_, err := db.NewSession().Source[account]().Find(context.Background(), "1")
+
+		// assert
+		if err == nil {
+			t.Error("got no error for a string key on an int key")
+		}
+	})
+}
+
+func TestFirstTracksTheRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		bob, err := session.Source[account]().Where(func(a account) bool { return a.Owner == "bob" }).First(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		bob.Balance = 1
+
+		// act
+		err = session.SaveChanges(context.Background())
+
+		// assert
+		if row, _ := readAccount(t, conn, 2); err != nil || row.Balance != 1 {
+			t.Errorf("got %v and balance %d, want 1", err, row.Balance)
+		}
+	})
+}
+
+func TestAsNoTrackingReadsCopiesThatSaveChangesIgnores(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		accounts, err := session.Source[account]().AsNoTracking().ToList(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		accounts[0].Balance = 1
+
+		// act
+		err = session.SaveChanges(context.Background())
+
+		// assert
+		if row, _ := readAccount(t, conn, 1); err != nil || row.Balance != 100 {
+			t.Errorf("got %v and balance %d, want 100", err, row.Balance)
+		}
+	})
+}
+
+func TestEveryWayOfReadingARowReturnsTheSamePointer(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		fromFind, err := session.Source[account]().Find(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		fromFirst, errFirst := session.Source[account]().Where(func(a account) bool { return a.Owner == "ann" }).First(context.Background())
+		fromList := loadAccounts(t, db, session)["ann"]
+
+		// assert
+		if errFirst != nil || fromFirst != fromFind || fromList != fromFind {
+			t.Errorf("Find %p, First %p, ToList %p, want one pointer", fromFind, fromFirst, fromList)
 		}
 	})
 }
