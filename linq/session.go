@@ -70,6 +70,11 @@ type entry struct {
 	// original holds a copy of each mapped field as it was when the Session
 	// read it, in the order of facts.entity.Fields. It is nil for an added entity.
 	original []any
+	// navigations holds what each navigation field held when the Session loaded
+	// it or last looked at it, to tell what you changed.
+	navigations map[string]navigationState
+	// links are the keys that an added entity still needs from entities that are added too.
+	links []link
 }
 
 // entityFacts is what the Session needs to know about the mapping of a type.

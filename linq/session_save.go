@@ -135,12 +135,18 @@ func rollback(tx *sql.Tx) error {
 }
 
 func (s *Session) pendingOperations() ([]pendingOperation, error) {
+	if err := s.detectNavigationChanges(); err != nil {
+		return nil, err
+	}
+
 	var inserts, updates, deletes []pendingOperation
+
+	var added []*entry
 
 	for _, tracked := range s.entries {
 		switch tracked.state {
 		case stateAdded:
-			inserts = append(inserts, pendingOperation{ChangeInsert, tracked, s.insertOf(tracked)})
+			added = append(added, tracked)
 		case stateDeleted:
 			// Later entities may depend on earlier ones, so delete in reverse.
 			deletes = append([]pendingOperation{{ChangeDelete, tracked, s.deleteOf(tracked)}}, deletes...)
@@ -150,10 +156,18 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 				return nil, err
 			}
 
+			if update == nil && tracked.waitsForParent() {
+				update = s.updateAfterParents(tracked)
+			}
+
 			if update != nil {
 				updates = append(updates, pendingOperation{ChangeUpdate, tracked, update})
 			}
 		}
+	}
+
+	for _, tracked := range insertOrder(added) {
+		inserts = append(inserts, pendingOperation{ChangeInsert, tracked, s.insertOf(tracked)})
 	}
 
 	return append(append(inserts, updates...), deletes...), nil
@@ -163,6 +177,11 @@ func (s *Session) insertOf(tracked *entry) operation {
 	facts, row := tracked.facts, tracked.pointer.Elem()
 
 	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
+		// The parents of this entity are inserted already, so they have their keys.
+		if err := tracked.applyLinks(); err != nil {
+			return applied{}, err
+		}
+
 		generatesKey := facts.generatesKey(row)
 		fromDatabase := facts.leftToDatabase(row, generatesKey)
 
@@ -222,6 +241,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 				}
 			},
 			settle: func() {
+				tracked.links = nil
 				tracked.state = stateUnchanged
 				tracked.original = facts.snapshot(tracked.pointer)
 				s.byIdentity[identity{facts.entityType, facts.keyOf(tracked.pointer)}] = tracked
@@ -495,4 +515,40 @@ func integerValue(integerType reflect.Type, number int64) reflect.Value {
 	}
 
 	return value
+}
+
+// waitsForParent tells whether a foreign key still waits for the key of a parent that is not inserted yet.
+func (tracked *entry) waitsForParent() bool {
+	return slices.ContainsFunc(tracked.links, func(waiting link) bool {
+		return waiting.parent.state == stateAdded && waiting.parent.pointer.Elem().Field(waiting.parent.facts.key.Index).IsZero()
+	})
+}
+
+// updateAfterParents writes the key that the parents get when they are inserted. It
+// builds the UPDATE when it runs, because only then the keys are known.
+func (s *Session) updateAfterParents(tracked *entry) operation {
+	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
+		if err := tracked.applyLinks(); err != nil {
+			return applied{}, err
+		}
+
+		update, err := s.updateOf(tracked)
+		if err != nil || update == nil {
+			return applied{}, err
+		}
+
+		written, err := update(ctx, tx)
+		if err != nil {
+			return applied{}, err
+		}
+
+		settle := written.settle
+		written.settle = func() {
+			tracked.links = nil
+
+			settle()
+		}
+
+		return written, nil
+	}
 }
