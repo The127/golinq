@@ -141,6 +141,10 @@ On MySQL, an update that writes the values that the row has matches no row, and 
 
 If the database refuses a row, `SaveChanges` rolls back and returns an error that you can test with `errors.Is`, like `linq.ErrUniqueViolation`. You can also give a constraint an error of your own. See [database errors](errors.md).
 
+## Code on every save
+
+To run code before, inside or after every `SaveChanges`, like setting `UpdatedAt` or writing an audit row, add an [interceptor](interceptors.md).
+
 ## What a session doesn't do
 
 - It doesn't track keyless entities, or entities with a composite key. golinq has no composite keys in the mapping yet.

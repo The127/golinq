@@ -18,9 +18,33 @@ type returningDialect interface {
 	Returning(columns ...string) string
 }
 
-// operation writes one change and returns what to do to the entity in memory
-// once the transaction has been committed.
-type operation func(ctx context.Context, tx *sql.Tx) (afterCommit func(), err error)
+// operation writes one change. It puts the values that the database gave, like
+// a generated key, into the entity right away, so the interceptors that run
+// before the commit can read them.
+type operation func(ctx context.Context, tx *sql.Tx) (applied, error)
+
+// applied says what to do with the entity in memory after its change was written.
+type applied struct {
+	// undo puts back what the operation changed in the entity, if the transaction fails later.
+	undo func()
+	// settle makes the Session see the entity as unchanged, once the transaction has been committed.
+	settle func()
+}
+
+// pendingOperation is a change that SaveChanges is going to write.
+type pendingOperation struct {
+	kind  ChangeKind
+	entry *entry
+	run   operation
+}
+
+// copyOfValue copies a field, so it can be put back later.
+func copyOfValue(field reflect.Value) reflect.Value {
+	copied := reflect.New(field.Type()).Elem()
+	copied.Set(field)
+
+	return copied
+}
 
 // SaveChanges writes what you added, changed and removed since the last call, in
 // one transaction. It inserts the added entities in the order you added them,
@@ -36,6 +60,12 @@ type operation func(ctx context.Context, tx *sql.Tx) (afterCommit func(), err er
 // an update that writes the values the row has matches no row either, unless the
 // connection sets clientFoundRows=true.
 func (s *Session) SaveChanges(ctx context.Context) error {
+	interceptors := s.db.interceptorsSnapshot()
+
+	if err := s.runSavingInterceptors(ctx, interceptors.saving); err != nil {
+		return err
+	}
+
 	operations, err := s.pendingOperations()
 	if err != nil {
 		return err
@@ -50,23 +80,47 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return err
 	}
 
-	afterCommits := make([]func(), 0, len(operations))
+	changes := s.changesOf(operations)
+	applications := make([]applied, 0, len(operations))
+	undoAll := func() {
+		for _, application := range slices.Backward(applications) {
+			if application.undo != nil {
+				application.undo()
+			}
+		}
+	}
 
-	for _, run := range operations {
-		afterCommit, err := run(ctx, tx)
+	for _, operation := range operations {
+		application, err := operation.run(ctx, tx)
 		if err != nil {
+			undoAll()
+
 			return errors.Join(err, rollback(tx))
 		}
 
-		afterCommits = append(afterCommits, afterCommit)
+		applications = append(applications, application)
+	}
+
+	for _, interceptor := range interceptors.saved {
+		if err := interceptor.Saved(ctx, &SaveContext{Session: s, Tx: tx, Changes: changes}); err != nil {
+			undoAll()
+
+			return errors.Join(err, rollback(tx))
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
+		undoAll()
+
 		return s.db.TranslateError(err)
 	}
 
-	for _, afterCommit := range afterCommits {
-		afterCommit()
+	for _, application := range applications {
+		application.settle()
+	}
+
+	for _, interceptor := range interceptors.committed {
+		interceptor.Committed(ctx, &SaveContext{Session: s, Changes: changes})
 	}
 
 	return nil
@@ -80,16 +134,16 @@ func rollback(tx *sql.Tx) error {
 	return nil
 }
 
-func (s *Session) pendingOperations() ([]operation, error) {
-	var inserts, updates, deletes []operation
+func (s *Session) pendingOperations() ([]pendingOperation, error) {
+	var inserts, updates, deletes []pendingOperation
 
 	for _, tracked := range s.entries {
 		switch tracked.state {
 		case stateAdded:
-			inserts = append(inserts, s.insertOf(tracked))
+			inserts = append(inserts, pendingOperation{ChangeInsert, tracked, s.insertOf(tracked)})
 		case stateDeleted:
 			// Later entities may depend on earlier ones, so delete in reverse.
-			deletes = append([]operation{s.deleteOf(tracked)}, deletes...)
+			deletes = append([]pendingOperation{{ChangeDelete, tracked, s.deleteOf(tracked)}}, deletes...)
 		case stateUnchanged:
 			update, err := s.updateOf(tracked)
 			if err != nil {
@@ -97,7 +151,7 @@ func (s *Session) pendingOperations() ([]operation, error) {
 			}
 
 			if update != nil {
-				updates = append(updates, update)
+				updates = append(updates, pendingOperation{ChangeUpdate, tracked, update})
 			}
 		}
 	}
@@ -108,7 +162,7 @@ func (s *Session) pendingOperations() ([]operation, error) {
 func (s *Session) insertOf(tracked *entry) operation {
 	facts, row := tracked.facts, tracked.pointer.Elem()
 
-	return func(ctx context.Context, tx *sql.Tx) (func(), error) {
+	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
 		generatesKey := facts.generatesKey(row)
 		fromDatabase := facts.leftToDatabase(row, generatesKey)
 
@@ -133,7 +187,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 		}
 
 		if len(columns) == 0 {
-			return nil, fmt.Errorf("linq: %s has nothing to insert", facts.entityType.Name())
+			return applied{}, fmt.Errorf("linq: %s has nothing to insert", facts.entityType.Name())
 		}
 
 		statement := "INSERT INTO " + s.db.dialect.QuoteIdentifier(facts.entity.Table) +
@@ -141,21 +195,37 @@ func (s *Session) insertOf(tracked *entry) operation {
 
 		given, err := s.runInsert(ctx, tx, facts, row, statement, arguments, fromDatabase, generatesKey)
 		if err != nil {
-			return nil, s.db.translate(err, facts.entity.Table)
+			return applied{}, s.db.translate(err, facts.entity.Table)
 		}
 
-		return func() {
-			for position, field := range fromDatabase {
-				row.Field(field.Index).Set(given[position])
-			}
+		previous := make([]reflect.Value, len(fromDatabase))
+		for position, field := range fromDatabase {
+			previous[position] = copyOfValue(row.Field(field.Index))
+			row.Field(field.Index).Set(given[position])
+		}
 
-			if facts.version != nil {
-				row.Field(facts.version.Index).Set(integerValue(row.Field(facts.version.Index).Type(), 1))
-			}
+		var previousVersion reflect.Value
 
-			tracked.state = stateUnchanged
-			tracked.original = facts.snapshot(tracked.pointer)
-			s.byIdentity[identity{facts.entityType, facts.keyOf(tracked.pointer)}] = tracked
+		if facts.version != nil {
+			previousVersion = copyOfValue(row.Field(facts.version.Index))
+			row.Field(facts.version.Index).Set(integerValue(row.Field(facts.version.Index).Type(), 1))
+		}
+
+		return applied{
+			undo: func() {
+				for position, field := range fromDatabase {
+					row.Field(field.Index).Set(previous[position])
+				}
+
+				if facts.version != nil {
+					row.Field(facts.version.Index).Set(previousVersion)
+				}
+			},
+			settle: func() {
+				tracked.state = stateUnchanged
+				tracked.original = facts.snapshot(tracked.pointer)
+				s.byIdentity[identity{facts.entityType, facts.keyOf(tracked.pointer)}] = tracked
+			},
 		}, nil
 	}
 }
@@ -315,17 +385,25 @@ func (s *Session) updateOf(tracked *entry) (operation, error) {
 	where, arguments := s.rowCondition(tracked, arguments)
 	statement := "UPDATE " + s.db.dialect.QuoteIdentifier(facts.entity.Table) + " SET " + strings.Join(assignments, ", ") + " WHERE " + where
 
-	return func(ctx context.Context, tx *sql.Tx) (func(), error) {
+	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
 		if err := s.runChange(ctx, tx, tracked, statement, arguments); err != nil {
-			return nil, err
+			return applied{}, err
 		}
 
-		return func() {
-			if facts.version != nil {
-				row.Field(facts.version.Index).Set(newVersion)
-			}
+		var previousVersion reflect.Value
 
-			tracked.original = facts.snapshot(tracked.pointer)
+		if facts.version != nil {
+			previousVersion = copyOfValue(row.Field(facts.version.Index))
+			row.Field(facts.version.Index).Set(newVersion)
+		}
+
+		return applied{
+			undo: func() {
+				if facts.version != nil {
+					row.Field(facts.version.Index).Set(previousVersion)
+				}
+			},
+			settle: func() { tracked.original = facts.snapshot(tracked.pointer) },
 		}, nil
 	}, nil
 }
@@ -334,12 +412,12 @@ func (s *Session) deleteOf(tracked *entry) operation {
 	where, arguments := s.rowCondition(tracked, nil)
 	statement := "DELETE FROM " + s.db.dialect.QuoteIdentifier(tracked.facts.entity.Table) + " WHERE " + where
 
-	return func(ctx context.Context, tx *sql.Tx) (func(), error) {
+	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
 		if err := s.runChange(ctx, tx, tracked, statement, arguments); err != nil {
-			return nil, err
+			return applied{}, err
 		}
 
-		return func() { s.forget(tracked) }, nil
+		return applied{settle: func() { s.forget(tracked) }}, nil
 	}
 }
 

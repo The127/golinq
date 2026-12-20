@@ -17,6 +17,8 @@ type DB struct {
 	conn    *sql.DB
 	dialect Dialect
 	mapping *Mapping
+	// interceptors hook into SaveChanges, see Intercept.
+	interceptors interceptors
 }
 
 // Open returns a DB that runs its queries on conn and writes them for dialect.
