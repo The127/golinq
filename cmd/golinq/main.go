@@ -42,7 +42,7 @@ func execute(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 }
 
 func newApp(stdout, stderr io.Writer) *cli.Command {
-	commands := []*cli.Command{migrationsCommand(), databaseCommand(), toolexecCommand()}
+	commands := []*cli.Command{migrationsCommand(), databaseCommand(), overlayCommand(), toolexecCommand()}
 	for _, name := range []string{"build", "test", "run", "vet"} {
 		commands = append(commands, goCommand(name))
 	}
