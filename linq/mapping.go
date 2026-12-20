@@ -30,6 +30,8 @@ type EntityMap struct {
 	Indexes []IndexMap
 	// taggedKeys are the fields that the db tag marks as key.
 	taggedKeys []string
+	// taggedIndexes are the fields that the index tag puts in an index.
+	taggedIndexes []taggedIndexField
 	// tagProblems are tags that couldn't be read. Validation reports them.
 	tagProblems []string
 }
@@ -59,8 +61,30 @@ type FieldMap struct {
 
 // IndexMap is an index on one or more fields.
 type IndexMap struct {
+	// Name is the name in the database. Without one, migrations make it from the table and the columns.
+	Name   string
 	Fields []string
 	Unique bool
+	// Method, Descending, Operators, Include, Filter and NullsNotDistinct are
+	// what only some databases can do. Descending and Operators have an entry
+	// for each of Fields, from the first. Operators leaves a field without
+	// an operator class by writing "".
+	Method           string
+	Descending       []bool
+	Operators        []string
+	Include          []string
+	Filter           string
+	NullsNotDistinct bool
+}
+
+// taggedIndexField is a field that the index tag puts in an index.
+type taggedIndexField struct {
+	field      string
+	name       string
+	unique     bool
+	descending bool
+	method     string
+	operator   string
 }
 
 func (entity *EntityMap) clone() *EntityMap {
@@ -229,6 +253,15 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 
 		mapped.Name, mapped.Column, mapped.Index = field.Name, column, index
 
+		if tag, found := field.Tag.Lookup("index"); found {
+			tagged, problem := parseIndexTag(field.Name, tag)
+			if problem != "" {
+				entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: %s", entityType.Name(), field.Name, problem))
+			} else {
+				entity.taggedIndexes = append(entity.taggedIndexes, tagged)
+			}
+		}
+
 		mapped.SQLType = field.Tag.Get("coltype")
 		mapped.DefaultSQL = field.Tag.Get("default")
 
@@ -242,6 +275,7 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 	}
 
 	entity.Key = conventionalKey(entityType, entity.taggedKeys)
+	entity.Indexes = append(entity.Indexes, indexesOfTags(entity.taggedIndexes)...)
 
 	return entity
 }
@@ -286,4 +320,59 @@ func snakeCase(name string) string {
 	}
 
 	return snake.String()
+}
+
+// parseIndexTag reads index:"name,unique,desc,method=gin,ops=gin_trgm_ops".
+func parseIndexTag(fieldName, tag string) (taggedIndexField, string) {
+	name, options, _ := strings.Cut(tag, ",")
+	tagged := taggedIndexField{field: fieldName, name: name}
+
+	for _, option := range strings.Split(options, ",") {
+		key, value, _ := strings.Cut(option, "=")
+
+		switch {
+		case option == "":
+		case key == "unique" && value == "":
+			tagged.unique = true
+		case key == "desc" && value == "":
+			tagged.descending = true
+		case key == "method" && value != "":
+			tagged.method = value
+		case key == "ops" && value != "":
+			tagged.operator = value
+		default:
+			return tagged, fmt.Sprintf("the index tag has the unknown option %q", option)
+		}
+	}
+
+	return tagged, ""
+}
+
+// indexesOfTags makes one index of the fields that share a name, in the order of the fields.
+// A field without a name has an index of its own.
+func indexesOfTags(tagged []taggedIndexField) []IndexMap {
+	var indexes []IndexMap
+
+	positions := map[string]int{}
+
+	for _, field := range tagged {
+		position, grouped := positions[field.name]
+		if !grouped || field.name == "" {
+			indexes = append(indexes, IndexMap{Name: field.name})
+			position = len(indexes) - 1
+			positions[field.name] = position
+		}
+
+		index := &indexes[position]
+		index.Fields = append(index.Fields, field.field)
+		index.Unique = index.Unique || field.unique
+		index.Descending = append(index.Descending, field.descending)
+		index.Operators = append(index.Operators, field.operator)
+
+		if field.method != "" {
+			index.Method = field.method
+		}
+	}
+
+	return indexes
 }

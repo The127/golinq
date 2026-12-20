@@ -270,3 +270,138 @@ func TestSnapshotRefusesADefaultValueThatItCannotWrite(t *testing.T) {
 		t.Errorf("got %v, want a refusal of the default of the type Money", err)
 	}
 }
+
+// Post has indexes from tags. The fields that share a name are one index.
+type Post struct {
+	ID      int
+	Title   string    `index:"ix_posts_search,unique"`
+	Created time.Time `index:"ix_posts_search,desc"`
+	Slug    string    `index:",method=hash"`
+	Author  int
+}
+
+type PostConfiguration struct{}
+
+func (PostConfiguration) Configure(builder *linq.EntityBuilder[Post]) {
+	builder.HasIndex(func(p Post) any { return p.Title }).
+		HasDatabaseName("ix_posts_title_pattern").
+		HasMethod("btree").
+		HasOperators("text_pattern_ops").
+		IncludeProperties(func(p Post) any { return postIncluded{Author: p.Author, Created: p.Created} }).
+		HasFilter("author > 0").
+		AreNullsDistinct(false)
+	builder.HasIndex(func(p Post) any { return postByAuthorAndSlug{Author: p.Author, Slug: p.Slug} }).IsDescending(true, false)
+}
+
+type postIncluded struct {
+	Author  int
+	Created time.Time
+}
+
+type postByAuthorAndSlug struct {
+	Author int
+	Slug   string
+}
+
+func indexNamed(t *testing.T, table migrate.Table, name string) migrate.Index {
+	t.Helper()
+
+	for _, index := range table.Indexes {
+		if index.Name == name {
+			return index
+		}
+	}
+
+	t.Fatalf("there is no index %s in %+v", name, table.Indexes)
+
+	return migrate.Index{}
+}
+
+func TestSnapshotHasTheIndexesOfTags(t *testing.T) {
+	snapshot := snapshotOf(t, func(db *linq.DB) { db.Entity[Post]() })
+
+	table := tableNamed(t, snapshot, "posts")
+
+	search := indexNamed(t, table, "ix_posts_search")
+	wantSearch := migrate.Index{Name: "ix_posts_search", Columns: []string{"title", "created"}, Unique: true, Descending: []string{"created"}}
+	wantSlug := migrate.Index{Name: "ix_posts_slug", Columns: []string{"slug"}, Method: "hash"}
+
+	if !reflect.DeepEqual(search, wantSearch) || !reflect.DeepEqual(indexNamed(t, table, "ix_posts_slug"), wantSlug) {
+		t.Errorf("got %+v and %+v, want %+v and %+v", search, indexNamed(t, table, "ix_posts_slug"), wantSearch, wantSlug)
+	}
+}
+
+func TestSnapshotHasTheIndexOptionsOfTheConfiguration(t *testing.T) {
+	snapshot := snapshotOf(t, func(db *linq.DB) {
+		if err := db.Apply(PostConfiguration{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	table := tableNamed(t, snapshot, "posts")
+
+	pattern := indexNamed(t, table, "ix_posts_title_pattern")
+	wantPattern := migrate.Index{
+		Name: "ix_posts_title_pattern", Columns: []string{"title"}, Method: "btree", Operators: map[string]string{"title": "text_pattern_ops"},
+		Include: []string{"author", "created"}, Filter: "author > 0", NullsNotDistinct: true,
+	}
+	byAuthor := indexNamed(t, table, "ix_posts_author_slug")
+
+	if !reflect.DeepEqual(pattern, wantPattern) || !reflect.DeepEqual(byAuthor.Descending, []string{"author"}) {
+		t.Errorf("got %+v and %+v, want %+v and the author sorted descending", pattern, byAuthor, wantPattern)
+	}
+}
+
+type TooSortedConfiguration struct{}
+
+func (TooSortedConfiguration) Configure(builder *linq.EntityBuilder[Post]) {
+	builder.HasIndex(func(p Post) any { return p.Title }).IsDescending(true, true)
+}
+
+func TestSnapshotRefusesMoreSortOrdersThanFields(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{})
+	if err := db.Apply(TooSortedConfiguration{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Snapshot(); err == nil || !strings.Contains(err.Error(), "more IsDescending or HasOperators values than fields") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// Chapter has a partial index that starts with its foreign key. It only has some rows, so the foreign key gets an index of its own.
+type Chapter struct {
+	ID       int
+	Title    string
+	Volume   linq.ManyToOne[Volume] `fk:"VolumeID"`
+	VolumeID int
+}
+
+type Volume struct {
+	ID       int
+	Chapters linq.OneToMany[Chapter] `fk:"VolumeID"`
+}
+
+type ChapterConfiguration struct{}
+
+func (ChapterConfiguration) Configure(builder *linq.EntityBuilder[Chapter]) {
+	builder.HasIndex(func(c Chapter) any { return c.VolumeID }).HasDatabaseName("ix_chapters_published").HasFilter("title <> ''")
+}
+
+func TestAPartialIndexDoesNotStandInForTheIndexOfAForeignKey(t *testing.T) {
+	snapshot := snapshotOf(t, func(db *linq.DB) {
+		if err := db.Apply(ChapterConfiguration{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	names := []string{}
+	for _, index := range tableNamed(t, snapshot, "chapters").Indexes {
+		names = append(names, index.Name)
+	}
+
+	want := []string{"ix_chapters_published", "ix_chapters_volume_id"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("got %v, want %v", names, want)
+	}
+}

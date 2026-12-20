@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"golinq/migrate"
+	"regexp"
+	"slices"
+	"strings"
 )
 
 var _ migrate.Dialect = Dialect{}
@@ -123,6 +126,64 @@ func (dialect Dialect) AlterColumn(table string, oldColumn, newColumn migrate.Co
 func (dialect Dialect) DropForeignKey(table, name string) string {
 	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP CONSTRAINT " + dialect.QuoteIdentifier(name)
 }
+
+// CreateIndex writes CREATE INDEX with what Postgres can do: a method, operator classes, DESC, INCLUDE, NULLS NOT DISTINCT and a filter.
+func (dialect Dialect) CreateIndex(table string, index migrate.Index) (string, error) {
+	if index.Method != "" && !indexMethodName.MatchString(index.Method) {
+		return "", fmt.Errorf("index %s: %q is not the name of an index method", index.Name, index.Method)
+	}
+
+	var statement strings.Builder
+
+	statement.WriteString("CREATE ")
+
+	if index.Unique {
+		statement.WriteString("UNIQUE ")
+	}
+
+	statement.WriteString("INDEX " + dialect.QuoteIdentifier(index.Name) + " ON " + dialect.QuoteIdentifier(table))
+
+	if index.Method != "" {
+		statement.WriteString(" USING " + index.Method)
+	}
+
+	columns := make([]string, len(index.Columns))
+
+	for position, column := range index.Columns {
+		columns[position] = dialect.QuoteIdentifier(column)
+		if operatorClass := index.Operators[column]; operatorClass != "" {
+			columns[position] += " " + operatorClass
+		}
+
+		if slices.Contains(index.Descending, column) {
+			columns[position] += " DESC"
+		}
+	}
+
+	statement.WriteString(" (" + strings.Join(columns, ", ") + ")")
+
+	if len(index.Include) > 0 {
+		included := make([]string, len(index.Include))
+		for position, column := range index.Include {
+			included[position] = dialect.QuoteIdentifier(column)
+		}
+
+		statement.WriteString(" INCLUDE (" + strings.Join(included, ", ") + ")")
+	}
+
+	if index.NullsNotDistinct {
+		statement.WriteString(" NULLS NOT DISTINCT")
+	}
+
+	if index.Filter != "" {
+		statement.WriteString(" WHERE " + index.Filter)
+	}
+
+	return statement.String(), nil
+}
+
+// indexMethodName is what Postgres calls an index method, like btree or gin. The name is not quoted, so it has to be plain.
+var indexMethodName = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 
 // DropIndex writes the statement that drops an index.
 func (dialect Dialect) DropIndex(_, name string) string {

@@ -153,3 +153,44 @@ func (builder *IndexBuilder) Unique() *IndexBuilder {
 	builder.index.Unique = true
 	return builder
 }
+
+// Method says how the database stores the index, like "gin" in Postgres or "fulltext" in MySQL.
+func (builder *IndexBuilder) Method(method string) *IndexBuilder {
+	builder.index.Method = method
+	return builder
+}
+
+// Descending sorts the named columns from the highest to the lowest.
+func (builder *IndexBuilder) Descending(columns ...string) *IndexBuilder {
+	builder.index.Descending = columns
+	return builder
+}
+
+// Operator gives a column the operator class that Postgres uses, like "gin_trgm_ops".
+func (builder *IndexBuilder) Operator(column, operatorClass string) *IndexBuilder {
+	if builder.index.Operators == nil {
+		builder.index.Operators = map[string]string{}
+	}
+
+	builder.index.Operators[column] = operatorClass
+
+	return builder
+}
+
+// Include stores the named columns in the index without sorting by them. Postgres only.
+func (builder *IndexBuilder) Include(columns ...string) *IndexBuilder {
+	builder.index.Include = columns
+	return builder
+}
+
+// Filter keeps the rows that match the SQL condition in the index. Postgres only.
+func (builder *IndexBuilder) Filter(condition string) *IndexBuilder {
+	builder.index.Filter = condition
+	return builder
+}
+
+// NullsNotDistinct makes a unique index treat two NULLs as equal. Postgres 15 and later.
+func (builder *IndexBuilder) NullsNotDistinct() *IndexBuilder {
+	builder.index.NullsNotDistinct = true
+	return builder
+}

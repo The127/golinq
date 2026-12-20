@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -198,5 +199,7 @@ func foreignKeysEqual(a, b ForeignKey) bool {
 }
 
 func indexesEqual(a, b Index) bool {
-	return a.Name == b.Name && slices.Equal(a.Columns, b.Columns) && a.Unique == b.Unique
+	return a.Name == b.Name && slices.Equal(a.Columns, b.Columns) && a.Unique == b.Unique &&
+		a.Method == b.Method && slices.Equal(a.Descending, b.Descending) && maps.Equal(a.Operators, b.Operators) &&
+		slices.Equal(a.Include, b.Include) && a.Filter == b.Filter && a.NullsNotDistinct == b.NullsNotDistinct
 }

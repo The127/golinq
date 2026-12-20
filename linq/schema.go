@@ -121,12 +121,12 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 	}
 
 	for _, index := range entity.Indexes {
-		columns := make([]string, len(index.Fields))
-		for position, name := range index.Fields {
-			columns[position], _ = entity.column(name)
+		indexed, err := indexOf(entity, index)
+		if err != nil {
+			return table, fmt.Errorf("linq: %s: %w", entityType.Name(), err)
 		}
 
-		table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", entity.Table, columns), Columns: columns, Unique: index.Unique})
+		table.Indexes = append(table.Indexes, indexed)
 	}
 
 	return table, nil
@@ -275,7 +275,7 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 			table.ForeignKeys = append(table.ForeignKeys, key)
 
 			covered := slices.Equal(table.PrimaryKey, key.Columns) || slices.ContainsFunc(table.Indexes, func(other migrate.Index) bool {
-				return len(other.Columns) > 0 && other.Columns[0] == foreignColumn
+				return coversForeignKey(other, foreignColumn)
 			})
 			if !covered {
 				table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", holder.Table, key.Columns), Columns: key.Columns})
@@ -311,4 +311,57 @@ func (db *DB) Migrate(ctx context.Context) error {
 	}
 
 	return migrate.NewMigrator(db.conn, dialect, migrate.Registered()).Update(ctx, "")
+}
+
+// indexOf describes an index of the model for migrations.
+func indexOf(entity *EntityMap, index IndexMap) (migrate.Index, error) {
+	columns := make([]string, len(index.Fields))
+	for position, name := range index.Fields {
+		columns[position], _ = entity.column(name)
+	}
+
+	name := index.Name
+	if name == "" {
+		name = constraintName("ix", entity.Table, columns)
+	}
+
+	if len(index.Descending) > len(index.Fields) || len(index.Operators) > len(index.Fields) {
+		return migrate.Index{}, fmt.Errorf("the index %s has more IsDescending or HasOperators values than fields", name)
+	}
+
+	described := migrate.Index{Name: name, Columns: columns, Unique: index.Unique, Method: index.Method, Filter: index.Filter, NullsNotDistinct: index.NullsNotDistinct}
+
+	for position, descending := range index.Descending {
+		if descending {
+			described.Descending = append(described.Descending, columns[position])
+		}
+	}
+
+	for position, operatorClass := range index.Operators {
+		if operatorClass != "" {
+			if described.Operators == nil {
+				described.Operators = map[string]string{}
+			}
+
+			described.Operators[columns[position]] = operatorClass
+		}
+	}
+
+	for _, field := range index.Include {
+		column, found := entity.column(field)
+		if !found {
+			return migrate.Index{}, fmt.Errorf("the index %s includes %s, which has no column", name, field)
+		}
+
+		described.Include = append(described.Include, column)
+	}
+
+	return described, nil
+}
+
+// coversForeignKey tells whether an index makes the lookups of a foreign key fast: it starts with the column, and
+// it has all rows and a method that finds a value.
+func coversForeignKey(index migrate.Index, column string) bool {
+	return len(index.Columns) > 0 && index.Columns[0] == column && index.Filter == "" &&
+		(index.Method == "" || strings.EqualFold(index.Method, "btree") || strings.EqualFold(index.Method, "hash"))
 }

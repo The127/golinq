@@ -3,6 +3,8 @@ package migrate
 import (
 	"fmt"
 	"go/format"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -137,12 +139,7 @@ func code(operation Operation) string {
 	case *AlterColumn:
 		return fmt.Sprintf("m.AlterColumn(%q, %s, %s)", operation.Table, columnLiteral(operation.Old), columnLiteral(operation.New))
 	case *CreateIndex:
-		unique := ""
-		if operation.Index.Unique {
-			unique = ".Unique()"
-		}
-
-		return fmt.Sprintf("m.CreateIndex(%q, %q, %s)%s", operation.Index.Name, operation.Table, stringsCode(operation.Index.Columns), unique)
+		return fmt.Sprintf("m.CreateIndex(%q, %q, %s)%s", operation.Index.Name, operation.Table, stringsCode(operation.Index.Columns), indexSettings(operation.Index))
 	case *DropIndex:
 		return fmt.Sprintf("m.DropIndex(%q, %q)", operation.Name, operation.Table)
 	case *AddForeignKey:
@@ -155,4 +152,39 @@ func code(operation Operation) string {
 	}
 
 	return fmt.Sprintf("// unknown step %T", operation)
+}
+
+// indexSettings are the calls that follow CreateIndex.
+func indexSettings(index Index) string {
+	var calls strings.Builder
+
+	if index.Unique {
+		calls.WriteString(".Unique()")
+	}
+
+	if index.Method != "" {
+		fmt.Fprintf(&calls, ".Method(%q)", index.Method)
+	}
+
+	if len(index.Descending) > 0 {
+		fmt.Fprintf(&calls, ".Descending(%s)", stringsCode(index.Descending))
+	}
+
+	for _, column := range slices.Sorted(maps.Keys(index.Operators)) {
+		fmt.Fprintf(&calls, ".Operator(%q, %q)", column, index.Operators[column])
+	}
+
+	if len(index.Include) > 0 {
+		fmt.Fprintf(&calls, ".Include(%s)", stringsCode(index.Include))
+	}
+
+	if index.Filter != "" {
+		fmt.Fprintf(&calls, ".Filter(%q)", index.Filter)
+	}
+
+	if index.NullsNotDistinct {
+		calls.WriteString(".NullsNotDistinct()")
+	}
+
+	return calls.String()
 }

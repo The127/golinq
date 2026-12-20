@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"golinq/migrate"
+	"slices"
+	"strings"
 )
 
 var _ migrate.Dialect = Dialect{}
@@ -93,6 +95,54 @@ func (dialect Dialect) AlterColumn(table string, _, newColumn migrate.Column) ([
 // DropForeignKey writes the statement that drops a foreign key.
 func (dialect Dialect) DropForeignKey(table, name string) string {
 	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP FOREIGN KEY " + dialect.QuoteIdentifier(name)
+}
+
+// CreateIndex writes CREATE INDEX with what MySQL can do: FULLTEXT, SPATIAL, BTREE, HASH and DESC. It refuses
+// operator classes, INCLUDE, NULLS NOT DISTINCT and a filter, because MySQL has none of them.
+func (dialect Dialect) CreateIndex(table string, index migrate.Index) (string, error) {
+	switch {
+	case len(index.Operators) > 0:
+		return "", fmt.Errorf("index %s: MySQL has no operator classes", index.Name)
+	case len(index.Include) > 0:
+		return "", fmt.Errorf("index %s: MySQL can't include columns in an index", index.Name)
+	case index.Filter != "":
+		return "", fmt.Errorf("index %s: MySQL has no partial indexes", index.Name)
+	case index.NullsNotDistinct:
+		return "", fmt.Errorf("index %s: MySQL has no NULLS NOT DISTINCT", index.Name)
+	}
+
+	kind, using := "", ""
+
+	switch strings.ToLower(index.Method) {
+	case "":
+	case "fulltext":
+		kind = "FULLTEXT "
+	case "spatial":
+		kind = "SPATIAL "
+	case "btree", "hash":
+		using = " USING " + strings.ToUpper(index.Method)
+	default:
+		return "", fmt.Errorf("index %s: MySQL has no index method %q. It has fulltext, spatial, btree and hash", index.Name, index.Method)
+	}
+
+	if index.Unique {
+		if kind != "" {
+			return "", fmt.Errorf("index %s: a %sindex can't be unique", index.Name, strings.ToLower(kind))
+		}
+
+		kind = "UNIQUE "
+	}
+
+	columns := make([]string, len(index.Columns))
+
+	for position, column := range index.Columns {
+		columns[position] = dialect.QuoteIdentifier(column)
+		if slices.Contains(index.Descending, column) {
+			columns[position] += " DESC"
+		}
+	}
+
+	return "CREATE " + kind + "INDEX " + dialect.QuoteIdentifier(index.Name) + using + " ON " + dialect.QuoteIdentifier(table) + " (" + strings.Join(columns, ", ") + ")", nil
 }
 
 // DropIndex writes the statement that drops an index. MySQL needs the table too.
