@@ -23,17 +23,17 @@ err = session.SaveChanges(ctx)
 
 ## Reading
 
-`session.Source[Account]()` is a query like `db.Source[Account]()`, but the session tracks every row it returns. `Where`, `OrderBy`, `Skip` and `Take` work the same. The results are pointers: `ToList` returns `[]*Account`, `First` returns `*Account` and `Find(ctx, 1)` returns the row with that key. Change an entity through its pointer, and the session sees it.
+`session.Source[Account]()` is a query like `db.Source[Account]()`, but the session tracks every row it returns. The methods work the same: `Where`, `OrderBy`, `Skip`, `Take`, `Include`, `GroupBy`, `Select`, `CountRows`, `Exists` and the aggregates. Only `Join` and `LeftJoin` need `AsNoTracking` first, because they take a plain query. The results are pointers: `ToList` returns `[]*Account`, `First` returns `*Account` and `Find(ctx, 1)` returns the row with that key. Change an entity through its pointer, and the session sees it.
 
 A session returns the same pointer for the same key, however you read the row. If `Find`, `First` and `ToList` all read the account with the ID 1, you get one `*Account`, so a change made through one is visible in the others. If the session has the row already, it returns the pointer you have and doesn't overwrite the changes you made to it. `Find` doesn't even run a query then.
 
-If you don't plan to save, call `AsNoTracking`. It returns a plain `db.Source` query that gives copies and tracks nothing, which is what you want for a read-only endpoint. You also need it for `Select`, the aggregates and `Include`, which `session.Source` doesn't have.
+If you don't plan to save, call `AsNoTracking`. It returns a plain `db.Source` query that gives copies and tracks nothing, which is what you want for a read-only endpoint.
 
 ```go
 accounts, err := session.Source[Account]().AsNoTracking().ToList(ctx)
 ```
 
-The entity needs a key. The related rows that `Include` loads, like `user.Orders.Rows`, are not tracked. Read them with a query of their own through `session.Source` if you want to change them.
+The entity needs a key. `Select`, `GroupBy` and the aggregates return values, not entities, so they track nothing. The related rows that `Include` loads, like `user.Orders.Rows`, are copies and are not tracked. If the session tracked the user already, `Include` fills its `Orders` and keeps the changes you made to it. Read them with a query of their own through `session.Source` if you want to change them.
 
 ## Adding, attaching and removing
 

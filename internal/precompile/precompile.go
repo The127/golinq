@@ -36,6 +36,7 @@ var lambdaMethods = map[string]map[string]bool{
 	},
 	"Set": {
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true,
 	},
 	"Grouped": {
 		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
