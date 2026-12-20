@@ -135,19 +135,9 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 		return err
 	}
 
-	model, err := p.findModel(command.String("model"))
+	current, err := modelSnapshot(ctx, p, command.String("model"))
 	if err != nil {
 		return err
-	}
-
-	var output bytes.Buffer
-	if err := p.run(ctx, tool{Model: model}, []string{"snapshot"}, nil, &output); err != nil {
-		return err
-	}
-
-	current, err := migrate.ParseSnapshot(output.Bytes())
-	if err != nil {
-		return fmt.Errorf("reading the model: %w", err)
 	}
 
 	up, warnings, err := migrate.Diff(previous, current)
@@ -177,17 +167,8 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 		return err
 	}
 
-	if err := os.MkdirAll(directory, 0o755); err != nil {
+	if err := writeMigrationFiles(directory, id, source, encoded); err != nil {
 		return err
-	}
-
-	for path, content := range map[string][]byte{
-		filepath.Join(directory, id+".go"):          source,
-		filepath.Join(directory, id+snapshotSuffix): encoded,
-	} {
-		if err := os.WriteFile(path, content, 0o644); err != nil {
-			return err
-		}
 	}
 
 	for _, warning := range warnings {
@@ -195,6 +176,45 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 	}
 
 	fmt.Fprintf(command.Root().Writer, "Added %s\n", filepath.Join(directory, id+".go"))
+
+	return nil
+}
+
+// modelSnapshot asks the program that golinq runs inside the module for the
+// schema of the model.
+func modelSnapshot(ctx context.Context, modelProject project, modelFlag string) (migrate.Snapshot, error) {
+	model, err := modelProject.findModel(modelFlag)
+	if err != nil {
+		return migrate.Snapshot{}, err
+	}
+
+	var output bytes.Buffer
+	if err := modelProject.run(ctx, tool{Model: model}, []string{"snapshot"}, nil, &output); err != nil {
+		return migrate.Snapshot{}, err
+	}
+
+	snapshot, err := migrate.ParseSnapshot(output.Bytes())
+	if err != nil {
+		return migrate.Snapshot{}, fmt.Errorf("reading the model: %w", err)
+	}
+
+	return snapshot, nil
+}
+
+// writeMigrationFiles writes the Go file of a migration and the snapshot next to it.
+func writeMigrationFiles(directory, id string, source, snapshot []byte) error {
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return err
+	}
+
+	for path, content := range map[string][]byte{
+		filepath.Join(directory, id+".go"):          source,
+		filepath.Join(directory, id+snapshotSuffix): snapshot,
+	} {
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
