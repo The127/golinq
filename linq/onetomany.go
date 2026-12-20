@@ -23,8 +23,9 @@ import "reflect"
 // precompiler turns these calls into the same subquery you would write with
 // db.Source[Order]() and a condition on the key.
 type OneToMany[T any] struct {
-	// Rows are the related rows that Include loaded. It is nil until then.
-	Rows []T
+	// Rows are the related rows that Include loaded. It is nil until then. On a
+	// Set, they are the pointers that the Session tracks.
+	Rows []*T
 }
 
 // navigation marks the type for the mapping, which skips these fields.

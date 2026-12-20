@@ -167,12 +167,16 @@ func (set Set[T]) ToList(ctx context.Context) ([]*T, error) {
 		return nil, err
 	}
 
-	rows, err := set.query.ToList(ctx)
+	loads, err := set.query.planIncludes()
 	if err != nil {
 		return nil, err
 	}
 
-	loads, err := set.query.planIncludes()
+	// The related rows go through the Session too, so first read the rows alone.
+	reading := set.query
+	reading.includes = nil
+
+	rows, err := reading.ToList(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -180,16 +184,21 @@ func (set Set[T]) ToList(ctx context.Context) ([]*T, error) {
 	tracked := make([]*T, len(rows))
 	for index := range rows {
 		tracked[index], _ = set.session.trackRead(facts, reflect.ValueOf(&rows[index])).pointer.Interface().(*T)
-
-		// A row that the Session tracked already keeps its values, but it gets what Include loaded.
-		if tracked[index] != &rows[index] {
-			for _, load := range loads {
-				reflect.ValueOf(tracked[index]).Elem().FieldByName(load.field.Name).Set(reflect.ValueOf(rows[index]).FieldByName(load.field.Name))
-			}
-		}
 	}
 
-	return tracked, nil
+	err = set.query.db.loadIncludes(ctx, reflect.ValueOf(tracked), loads, set.session.trackerOf)
+
+	return tracked, err
+}
+
+// trackerOf tracks a row that was read for an Include, or returns the pointer that the Session has for its key.
+func (s *Session) trackerOf(row reflect.Value) (reflect.Value, error) {
+	facts, err := s.factsOf(row.Type().Elem())
+	if err != nil {
+		return reflect.Value{}, err
+	}
+
+	return s.trackRead(facts, row).pointer, nil
 }
 
 // First runs the query and returns a pointer to its first row. It returns

@@ -33,7 +33,7 @@ If you don't plan to save, call `AsNoTracking`. It returns a plain `db.Source` q
 accounts, err := session.Source[Account]().AsNoTracking().ToList(ctx)
 ```
 
-The entity needs a key. `Select`, `GroupBy` and the aggregates return values, not entities, so they track nothing. The related rows that `Include` loads, like `user.Orders.Rows`, are copies and are not tracked. If the session tracked the user already, `Include` fills its `Orders` and keeps the changes you made to it. Read them with a query of their own through `session.Source` if you want to change them.
+The entity needs a key. `Select`, `GroupBy` and the aggregates return values, not entities, so they track nothing. The related rows that `Include` loads, like `user.Orders.Rows`, are tracked too, with the same pointers that `Find` and `ToList` return. If the session tracked a row already, `Include` uses it and keeps the changes you made to it.
 
 ## Adding, attaching and removing
 
