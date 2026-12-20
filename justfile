@@ -1,6 +1,8 @@
+mod docs
+
 # List the recipes.
 default:
-    @{{just_executable()}} --list
+    @{{just_executable()}} --list --list-submodules
 
 # Run the tests with the race detector, and write their coverage to coverage/unit.out. The tests of the example need the precompiled queries, so golinq runs them.
 test:
@@ -79,4 +81,4 @@ licenses:
     grant check --config .grant.yaml "$work/sbom.json"
 
 # Run every check CI runs, except mutate.
-ci: secrets vet lint arch vuln test reuse licenses
+ci: secrets vet lint arch vuln test reuse licenses docs::build
