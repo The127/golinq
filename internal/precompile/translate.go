@@ -47,12 +47,14 @@ type translator struct {
 // Subqueries get the numbers after them.
 func newTranslator(fileSet *token.FileSet, info *types.Info, typeNames types.Qualifier, qualifier string, lambda *ast.FuncLit) *translator {
 	t := &translator{fileSet: fileSet, info: info, typeNames: typeNames, qualifier: qualifier, sources: map[types.Object]int{}}
+
 	for _, field := range lambda.Type.Params.List {
 		for _, name := range field.Names {
 			t.sources[info.Defs[name]] = t.nextSource
 			t.nextSource++
 		}
 	}
+
 	return t
 }
 
@@ -62,18 +64,22 @@ func (t *translator) translateBody(lambda *ast.FuncLit) (nodeSource, argsSource 
 	if err != nil {
 		return "", "", err
 	}
+
 	if literal, isLiteral := returned.(*ast.CompositeLit); isLiteral {
 		nodeSource, err = t.projection(literal)
 	} else {
 		nodeSource, err = t.node(returned)
 	}
+
 	if err != nil {
 		return "", "", err
 	}
+
 	argsSource = "nil"
 	if len(t.captures) > 0 {
 		argsSource = "func() []any { return []any{" + strings.Join(t.captures, ", ") + "} }"
 	}
+
 	return nodeSource, argsSource, nil
 }
 
@@ -83,9 +89,11 @@ func (t *translator) returnedExpression(lambda *ast.FuncLit) (ast.Expr, error) {
 			if len(returned.Results) != 1 {
 				return nil, t.errorf(returned, "a lambda must return exactly one value")
 			}
+
 			return returned.Results[0], nil
 		}
 	}
+
 	return nil, t.errorf(lambda, "a lambda body must be a single return statement")
 }
 
@@ -96,12 +104,15 @@ func (t *translator) projection(literal *ast.CompositeLit) (string, error) {
 		if !isKeyed {
 			return "", t.errorf(element, "a projection needs keyed fields, like Name: u.Name")
 		}
+
 		value, err := t.node(keyed.Value)
 		if err != nil {
 			return "", err
 		}
+
 		items[index] = fmt.Sprintf("{Field: %q, Value: %s}", keyed.Key.(*ast.Ident).Name, value)
 	}
+
 	return fmt.Sprintf("%s.Projection{Items: []%s.ProjectionItem{%s}}", t.qualifier, t.qualifier, strings.Join(items, ", ")), nil
 }
 
@@ -112,9 +123,11 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 			return t.qualifier + ".Const{}", nil
 		}
 	}
+
 	if !t.readsRows(expr) {
 		return t.capture(expr)
 	}
+
 	switch expr := expr.(type) {
 	case *ast.SelectorExpr:
 		return t.field(expr)
@@ -126,14 +139,18 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 			// the result says so, and SQL needs nothing for it.
 			return t.node(expr.X)
 		}
+
 		if expr.Op != token.NOT {
 			return "", t.errorf(expr, "unsupported operator %s", expr.Op)
 		}
+
 		operand, err := t.node(expr.X)
+
 		return fmt.Sprintf("%s.Not{Operand: %s}", t.qualifier, operand), err
 	case *ast.CallExpr:
 		return t.call(expr)
 	}
+
 	return "", t.errorf(expr, "unsupported expression %T", expr)
 }
 
@@ -143,6 +160,7 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 // the query is built.
 func (t *translator) readsRows(expr ast.Expr) bool {
 	found := false
+
 	ast.Inspect(expr, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.Ident:
@@ -151,8 +169,10 @@ func (t *translator) readsRows(expr ast.Expr) bool {
 		case *ast.CallExpr:
 			found = found || t.isSubqueryCall(node)
 		}
+
 		return !found
 	})
+
 	return found
 }
 
@@ -167,10 +187,12 @@ func (t *translator) isSubqueryCall(call *ast.CallExpr) bool {
 	if function == nil {
 		return false
 	}
+
 	switch receiverName(function) {
 	case "Query", "Projected", "DB", "OneToMany":
 		return true
 	}
+
 	return false
 }
 
@@ -179,7 +201,9 @@ func (t *translator) capture(expr ast.Expr) (string, error) {
 	if err := format.Node(&source, t.fileSet, expr); err != nil {
 		return "", err
 	}
+
 	t.captures = append(t.captures, source.String())
+
 	return fmt.Sprintf("%s.Param{Index: %d}", t.qualifier, len(t.captures)-1), nil
 }
 
@@ -188,22 +212,28 @@ func (t *translator) field(selector *ast.SelectorExpr) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		if len(path) == 0 {
 			return t.qualifier + ".GroupKey{}", nil
 		}
+
 		return fmt.Sprintf("%s.GroupKey{Path: %s}", t.qualifier, t.pathSource(path)), nil
 	}
+
 	selection := t.info.Selections[selector]
 	if selection == nil || selection.Kind() != types.FieldVal {
 		return "", t.errorf(selector, "only fields of a lambda parameter are supported")
 	}
+
 	source, path, err := t.rowPath(selector.X)
 	if err != nil {
 		return "", err
 	}
+
 	if len(path) == 0 {
 		return fmt.Sprintf("%s.Field{Source: %d, Name: %q}", t.qualifier, source, selector.Sel.Name), nil
 	}
+
 	return fmt.Sprintf("%s.Field{Source: %d, Path: %s, Name: %q}", t.qualifier, source, t.pathSource(path), selector.Sel.Name), nil
 }
 
@@ -214,16 +244,20 @@ func (t *translator) groupKeyPath(expr ast.Expr) (path []string, isKey bool, err
 	if !isSelector {
 		return nil, false, nil
 	}
+
 	if selector.Sel.Name == "Key" && isLinqType(t.info.TypeOf(selector.X), "Group") {
 		return nil, true, nil
 	}
+
 	parent, parentIsKey, _ := t.groupKeyPath(selector.X)
 	if !parentIsKey {
 		return nil, false, nil
 	}
+
 	if len(parent) > 0 {
 		return nil, true, t.errorf(selector, "the key of a group is flat, read one of its fields like g.Key.UserID")
 	}
+
 	return []string{selector.Sel.Name}, true, nil
 }
 
@@ -234,27 +268,33 @@ func (t *translator) groupAggregate(call *ast.CallExpr, function *types.Func) (s
 	if !known || function.Name() == "Any" || function.Name() == "Contains" {
 		return "", t.errorf(call, "a group has Count, Sum, Avg, Min and Max")
 	}
+
 	if function.Name() == "Count" {
 		return fmt.Sprintf("%s.Aggregate{Kind: %s.SubCount}", t.qualifier, t.qualifier), nil
 	}
+
 	lambda, isLiteral := call.Args[0].(*ast.FuncLit)
 	if !isLiteral {
 		return "", t.errorf(call.Args[0], "pass a function literal to %s", function.Name())
 	}
+
 	// The row of the function is the row of the group, so it is source 0 as well.
 	for _, field := range lambda.Type.Params.List {
 		for _, name := range field.Names {
 			t.sources[t.info.Defs[name]] = 0
 		}
 	}
+
 	returned, err := t.returnedExpression(lambda)
 	if err != nil {
 		return "", err
 	}
+
 	selector, err := t.node(returned)
 	if err != nil {
 		return "", err
 	}
+
 	return fmt.Sprintf("%s.Aggregate{Kind: %s.%s, Selector: %s}", t.qualifier, t.qualifier, kind, selector), nil
 }
 
@@ -268,15 +308,19 @@ func (t *translator) rowPath(expr ast.Expr) (source int, path []string, err erro
 		if !isParameter {
 			return 0, nil, t.errorf(expr, "only fields of a lambda parameter are supported")
 		}
+
 		return source, nil, nil
 	case *ast.SelectorExpr:
 		selection := t.info.Selections[expr]
-		if selection == nil || selection.Kind() != types.FieldVal || !(isPair(selection.Recv()) || isLinqType(selection.Recv(), "ManyToOne") || isLinqType(selection.Obj().Type(), "ManyToOne")) {
+		if selection == nil || selection.Kind() != types.FieldVal || (!isPair(selection.Recv()) && !isLinqType(selection.Recv(), "ManyToOne") && !isLinqType(selection.Obj().Type(), "ManyToOne")) {
 			return 0, nil, t.errorf(expr, "only the fields Left and Right of a joined row and the Row of a ManyToOne field can be followed, like p.Right.Total or o.User.Row.Age")
 		}
+
 		source, path, err = t.rowPath(expr.X)
+
 		return source, append(path, expr.Sel.Name), err
 	}
+
 	return 0, nil, t.errorf(expr, "only fields of a lambda parameter are supported")
 }
 
@@ -285,6 +329,7 @@ func (t *translator) pathSource(path []string) string {
 	for index, name := range path {
 		quoted[index] = fmt.Sprintf("%q", name)
 	}
+
 	return "[]string{" + strings.Join(quoted, ", ") + "}"
 }
 
@@ -296,7 +341,9 @@ func isLinqType(t types.Type, name string) bool {
 	if pointer, isPointer := t.(*types.Pointer); isPointer {
 		t = pointer.Elem()
 	}
+
 	named, isNamed := types.Unalias(t).(*types.Named)
+
 	return isNamed && named.Obj().Name() == name && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == linqPackagePath
 }
 
@@ -305,24 +352,29 @@ func (t *translator) absence(expr *ast.BinaryExpr) (string, bool, error) {
 	if expr.Op != token.EQL && expr.Op != token.NEQ {
 		return "", false, nil
 	}
+
 	operand := ast.Unparen(expr.X)
 	if t.isNil(expr.X) {
 		operand = ast.Unparen(expr.Y)
 	} else if !t.isNil(expr.Y) {
 		return "", false, nil
 	}
+
 	selector, isSelector := operand.(*ast.SelectorExpr)
 	if !isSelector || t.info.Selections[selector] == nil || !isPair(t.info.Selections[selector].Recv()) {
 		return "", false, nil
 	}
+
 	source, path, err := t.rowPath(selector.X)
 	if err != nil {
 		return "", true, err
 	}
+
 	node := fmt.Sprintf("%s.Absent{Source: %d, Path: %s}", t.qualifier, source, t.pathSource(append(path, selector.Sel.Name)))
 	if expr.Op == token.NEQ {
 		node = fmt.Sprintf("%s.Not{Operand: %s}", t.qualifier, node)
 	}
+
 	return node, true, nil
 }
 
@@ -331,7 +383,9 @@ func (t *translator) isNil(expr ast.Expr) bool {
 	if !isIdentifier {
 		return false
 	}
+
 	_, isNil := t.info.Uses[identifier].(*types.Nil)
+
 	return isNil
 }
 
@@ -339,24 +393,30 @@ func (t *translator) binary(expr *ast.BinaryExpr) (string, error) {
 	if absent, isAbsence, err := t.absence(expr); isAbsence {
 		return absent, err
 	}
+
 	operator, supported := binaryOperators[expr.Op]
 	if !supported {
 		return "", t.errorf(expr, "unsupported operator %s", expr.Op)
 	}
+
 	if basic, isBasic := t.info.TypeOf(expr).Underlying().(*types.Basic); isBasic && expr.Op == token.ADD && basic.Info()&types.IsString != 0 {
 		operator = "OpConcat"
 	}
+
 	if basic, isBasic := t.info.TypeOf(expr).Underlying().(*types.Basic); isBasic && expr.Op == token.QUO && basic.Info()&types.IsInteger != 0 {
 		operator = "OpIntDivide"
 	}
+
 	left, err := t.node(expr.X)
 	if err != nil {
 		return "", err
 	}
+
 	right, err := t.node(expr.Y)
 	if err != nil {
 		return "", err
 	}
+
 	return fmt.Sprintf("%s.Binary{Op: %s.%s, Left: %s, Right: %s}", t.qualifier, t.qualifier, operator, left, right), nil
 }
 
@@ -365,21 +425,26 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 		if receiverName(function) == "Group" {
 			return t.groupAggregate(expr, function)
 		}
+
 		return t.subquery(expr, function)
 	}
+
 	var function *types.Func
 	if selector, isSelector := expr.Fun.(*ast.SelectorExpr); isSelector {
 		function, _ = t.info.Uses[selector.Sel].(*types.Func)
 	}
+
 	if function == nil || function.Pkg() == nil {
 		return "", t.errorf(expr, "unsupported call, only some functions of the strings and slices packages are known")
 	}
+
 	switch {
 	case function.Pkg().Path() == "strings" && stringFunctions[function.Name()] != "":
 		return t.stringCall(expr, stringFunctions[function.Name()])
 	case function.Pkg().Path() == "slices" && function.Name() == "Contains":
 		return t.sliceContains(expr)
 	}
+
 	return "", t.errorf(expr, "unsupported call, only some functions of the strings and slices packages are known")
 }
 
@@ -390,8 +455,10 @@ func (t *translator) stringCall(expr *ast.CallExpr, function string) (string, er
 		if err != nil {
 			return "", err
 		}
+
 		arguments[index] = translated
 	}
+
 	return fmt.Sprintf("%s.Call{Func: %s.%s, Args: []%s.Node{%s}}",
 		t.qualifier, t.qualifier, function, t.qualifier, strings.Join(arguments, ", ")), nil
 }
@@ -400,14 +467,17 @@ func (t *translator) sliceContains(expr *ast.CallExpr) (string, error) {
 	if t.readsRows(expr.Args[0]) {
 		return "", t.errorf(expr.Args[0], "the slice of slices.Contains must not depend on a lambda parameter")
 	}
+
 	list, err := t.capture(expr.Args[0])
 	if err != nil {
 		return "", err
 	}
+
 	value, err := t.node(expr.Args[1])
 	if err != nil {
 		return "", err
 	}
+
 	return fmt.Sprintf("%s.InList{Value: %s, List: %s}", t.qualifier, value, list), nil
 }
 
@@ -415,23 +485,28 @@ func (t *translator) sliceContains(expr *ast.CallExpr) (string, error) {
 // db.Source[Order]().Where(...).Any().
 func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string, error) {
 	kind, isTerminal := subqueryKinds[function.Name()]
+
 	terminalReceiver := receiverName(function)
 	if !isTerminal || (terminalReceiver != "Query" && terminalReceiver != "Projected" && terminalReceiver != "OneToMany") {
 		return "", t.errorf(call, "%s can't be used inside a lambda, a subquery ends with Any, Count, Sum, Avg, Min, Max or Select(...).Contains", function.Name())
 	}
+
 	entityType, predicates, projection, navigation, err := t.subqueryRows(methodReceiver(call))
 	if err != nil {
 		return "", err
 	}
+
 	// Contains tests a value against the column that Select picked. Sum, Min
 	// and Max take the function themselves.
 	var value, selector ast.Expr
+
 	switch {
 	case function.Name() == "Contains":
 		value, selector = call.Args[0], projection
 	case len(call.Args) == 1:
 		selector = call.Args[0]
 	}
+
 	source := t.nextSource
 	t.nextSource++
 
@@ -447,37 +522,48 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		if err != nil {
 			return "", err
 		}
+
 		via := fmt.Sprintf("%s.Field{Source: %d, Name: %q}", t.qualifier, owner, navigation.field.Sel.Name)
 		if len(path) > 0 {
 			via = fmt.Sprintf("%s.Field{Source: %d, Path: %s, Name: %q}", t.qualifier, owner, t.pathSource(path), navigation.field.Sel.Name)
 		}
+
 		parts = append(parts, "Via: "+via)
 	}
+
 	if value != nil {
 		translated, err := t.node(value)
 		if err != nil {
 			return "", err
 		}
+
 		parts = append(parts, "Value: "+translated)
 	}
+
 	var wheres []string
+
 	for _, predicate := range predicates {
 		translated, err := t.subqueryCondition(predicate, source)
 		if err != nil {
 			return "", err
 		}
+
 		wheres = append(wheres, translated)
 	}
+
 	if len(wheres) > 0 {
 		parts = append(parts, fmt.Sprintf("Wheres: []%s.Node{%s}", t.qualifier, strings.Join(wheres, ", ")))
 	}
+
 	if selector != nil {
 		translated, err := t.subqueryLambda(selector, source)
 		if err != nil {
 			return "", err
 		}
+
 		parts = append(parts, "Selector: "+translated)
 	}
+
 	return fmt.Sprintf("%s.Subquery{%s}", t.qualifier, strings.Join(parts, ", ")), nil
 }
 
@@ -494,21 +580,26 @@ func (t *translator) subqueryRows(expr ast.Expr) (entityType string, predicates 
 	if selector, isSelector := expr.(*ast.SelectorExpr); isSelector {
 		return t.navigationRows(selector)
 	}
+
 	call, isCall := expr.(*ast.CallExpr)
+
 	var function *types.Func
 	if isCall {
 		function = t.linqFunction(call)
 	}
+
 	switch {
 	case function != nil && function.Name() == "Source" && receiverName(function) == "DB":
 		indexed, hasTypeArgument := ast.Unparen(call.Fun).(*ast.IndexExpr)
 		if !hasTypeArgument {
 			return "", nil, nil, nil, t.errorf(call, "write the type of the table, like db.Source[Order]()")
 		}
+
 		var source bytes.Buffer
 		if err := format.Node(&source, t.fileSet, indexed.Index); err != nil {
 			return "", nil, nil, nil, err
 		}
+
 		return source.String(), nil, nil, nil, nil
 	case function != nil && function.Name() == "Where" && (receiverName(function) == "Query" || receiverName(function) == "OneToMany"):
 		entityType, predicates, projection, link, err = t.subqueryRows(methodReceiver(call))
@@ -517,15 +608,18 @@ func (t *translator) subqueryRows(expr ast.Expr) (entityType string, predicates 
 		entityType, predicates, _, link, err = t.subqueryRows(methodReceiver(call))
 		return entityType, predicates, call.Args[0], link, err
 	}
+
 	return "", nil, nil, nil, t.errorf(expr, "a subquery must start with db.Source[T]() or a linq.OneToMany field and can continue with Where and Select")
 }
 
 func (t *translator) navigationRows(selector *ast.SelectorExpr) (string, []ast.Expr, ast.Expr, *navigation, error) {
 	selection := t.info.Selections[selector]
+
 	many, isMany := types.Unalias(t.info.TypeOf(selector)).(*types.Named)
 	if selection == nil || selection.Kind() != types.FieldVal || !isMany || many.Obj().Name() != "OneToMany" || many.Obj().Pkg().Path() != linqPackagePath {
 		return "", nil, nil, nil, t.errorf(selector, "a subquery must start with db.Source[T]() or a linq.OneToMany field")
 	}
+
 	return types.TypeString(many.TypeArgs().At(0), t.typeNames), nil, nil, &navigation{field: selector}, nil
 }
 
@@ -535,13 +629,16 @@ func receiverName(function *types.Func) string {
 	if receiver == nil {
 		return ""
 	}
+
 	receiverType := receiver.Type()
 	if pointer, isPointer := receiverType.(*types.Pointer); isPointer {
 		receiverType = pointer.Elem()
 	}
+
 	if named, isNamed := receiverType.(*types.Named); isNamed {
 		return named.Obj().Name()
 	}
+
 	return ""
 }
 
@@ -554,6 +651,7 @@ func methodSelector(call *ast.CallExpr) *ast.SelectorExpr {
 	case *ast.IndexListExpr:
 		function = indexed.X
 	}
+
 	return function.(*ast.SelectorExpr)
 }
 
@@ -566,13 +664,16 @@ func (t *translator) subqueryCondition(expr ast.Expr, source int) (string, error
 	if _, isLiteral := ast.Unparen(expr).(*ast.FuncLit); isLiteral || !isPredicate(t.info.TypeOf(expr)) {
 		return t.subqueryLambda(expr, source)
 	}
+
 	if t.readsRows(expr) {
 		return "", t.errorf(expr, "a predicate in a subquery must not depend on a lambda parameter")
 	}
+
 	captured, err := t.capture(expr)
 	if err != nil {
 		return "", err
 	}
+
 	return fmt.Sprintf("%s.Apply{Source: %d, Predicate: %s}", t.qualifier, source, captured), nil
 }
 
@@ -582,15 +683,18 @@ func (t *translator) subqueryLambda(expr ast.Expr, source int) (string, error) {
 	if !isLiteral {
 		return "", t.errorf(expr, "write the function of a subquery as a function literal, or use a linq.Predicate in Where")
 	}
+
 	for _, field := range literal.Type.Params.List {
 		for _, name := range field.Names {
 			t.sources[t.info.Defs[name]] = source
 		}
 	}
+
 	returned, err := t.returnedExpression(literal)
 	if err != nil {
 		return "", err
 	}
+
 	return t.node(returned)
 }
 

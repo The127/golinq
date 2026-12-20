@@ -26,14 +26,18 @@ func execute(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 	if err == nil {
 		return 0
 	}
+
 	var exit cli.ExitCoder
 	if errors.As(err, &exit) {
 		if message := exit.Error(); message != "" {
 			fmt.Fprintln(stderr, message)
 		}
+
 		return exit.ExitCode()
 	}
+
 	fmt.Fprintln(stderr, err)
+
 	return 1
 }
 
@@ -42,6 +46,7 @@ func newApp(stdout, stderr io.Writer) *cli.Command {
 	for _, name := range []string{"build", "test", "run", "vet"} {
 		commands = append(commands, goCommand(name))
 	}
+
 	return &cli.Command{
 		Name:  "golinq",
 		Usage: "precompile typed lambdas to SQL and manage migrations",

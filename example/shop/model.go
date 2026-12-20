@@ -3,11 +3,11 @@
 package shop
 
 import (
-	"time"
-
 	"golinq/linq"
+	"time"
 )
 
+// Customer is a person who orders.
 type Customer struct {
 	ID     int
 	Email  string `max:"200"`
@@ -17,6 +17,7 @@ type Customer struct {
 	Orders linq.OneToMany[Order]
 }
 
+// Order is what one customer buys at one time.
 type Order struct {
 	ID         int
 	CustomerID int
@@ -27,6 +28,7 @@ type Order struct {
 	Items      linq.OneToMany[OrderItem]
 }
 
+// OrderItem is one line of an order.
 type OrderItem struct {
 	ID       int
 	OrderID  int
@@ -38,6 +40,7 @@ type OrderItem struct {
 // CustomerConfiguration makes the email unique.
 type CustomerConfiguration struct{}
 
+// Configure makes the email address of a customer unique.
 func (CustomerConfiguration) Configure(builder *linq.EntityBuilder[Customer]) {
 	builder.HasIndex(func(c Customer) any { return c.Email }).IsUnique()
 }

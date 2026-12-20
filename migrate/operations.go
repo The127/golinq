@@ -4,23 +4,29 @@ package migrate
 // turns them into SQL.
 type Operation interface{ operation() }
 
+// CreateTable creates a table.
 type CreateTable struct {
 	Name       string
 	Columns    []Column
 	PrimaryKey []string
 }
 
+// DropTable drops a table.
 type DropTable struct{ Name string }
 
+// RenameTable renames a table.
 type RenameTable struct{ From, To string }
 
+// AddColumn adds a column to a table.
 type AddColumn struct {
 	Table  string
 	Column Column
 }
 
+// DropColumn drops a column from a table.
 type DropColumn struct{ Table, Name string }
 
+// RenameColumn renames a column of a table.
 type RenameColumn struct{ Table, From, To string }
 
 // AlterColumn changes a column from Old to New. Both have the same name.
@@ -29,22 +35,26 @@ type AlterColumn struct {
 	Old, New Column
 }
 
+// CreateIndex creates an index.
 type CreateIndex struct {
 	Table string
 	Index Index
 }
 
+// DropIndex drops an index.
 type DropIndex struct{ Table, Name string }
 
+// AddForeignKey adds a foreign key to a table.
 type AddForeignKey struct {
 	Table      string
 	ForeignKey ForeignKey
 }
 
+// DropForeignKey drops a foreign key from a table.
 type DropForeignKey struct{ Table, Name string }
 
 // Sql runs a statement as it is.
-type Sql struct{ Statement string }
+type Sql struct{ Statement string } //nolint:revive // the generated migrations name it Sql
 
 func (*CreateTable) operation()    {}
 func (*DropTable) operation()      {}

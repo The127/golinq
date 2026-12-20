@@ -8,18 +8,22 @@ import (
 // Statements turns the steps of a migration into SQL.
 func Statements(dialect Dialect, operations []Operation) ([]string, error) {
 	var statements []string
+
 	for _, operation := range operations {
 		next, err := statementsOf(dialect, operation)
 		if err != nil {
 			return nil, err
 		}
+
 		statements = append(statements, next...)
 	}
+
 	return statements, nil
 }
 
 func statementsOf(dialect Dialect, operation Operation) ([]string, error) {
 	quote := dialect.QuoteIdentifier
+
 	switch operation := operation.(type) {
 	case *CreateTable:
 		return createTableStatement(dialect, operation, false)
@@ -41,11 +45,13 @@ func statementsOf(dialect Dialect, operation Operation) ([]string, error) {
 		if operation.Index.Unique {
 			unique = "UNIQUE "
 		}
+
 		return []string{"CREATE " + unique + "INDEX " + quote(operation.Index.Name) + " ON " + quote(operation.Table) + " (" + quoteAll(dialect, operation.Index.Columns) + ")"}, nil
 	case *DropIndex:
 		return []string{dialect.DropIndex(operation.Table, operation.Name)}, nil
 	case *AddForeignKey:
 		key := operation.ForeignKey
+
 		return []string{"ALTER TABLE " + quote(operation.Table) + " ADD CONSTRAINT " + quote(key.Name) + " FOREIGN KEY (" + quoteAll(dialect, key.Columns) +
 			") REFERENCES " + quote(key.RefTable) + " (" + quoteAll(dialect, key.RefColumns) + ")"}, nil
 	case *DropForeignKey:
@@ -53,6 +59,7 @@ func statementsOf(dialect Dialect, operation Operation) ([]string, error) {
 	case *Sql:
 		return []string{operation.Statement}, nil
 	}
+
 	return nil, fmt.Errorf("migrate: unknown step %T", operation)
 }
 
@@ -63,15 +70,19 @@ func createTableStatement(dialect Dialect, operation *CreateTable, ifNotExists b
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: %w", operation.Name, column.Name, err)
 		}
+
 		definitions = append(definitions, dialect.QuoteIdentifier(column.Name)+" "+definition)
 	}
+
 	if len(operation.PrimaryKey) > 0 {
 		definitions = append(definitions, "PRIMARY KEY ("+quoteAll(dialect, operation.PrimaryKey)+")")
 	}
+
 	exists := ""
 	if ifNotExists {
 		exists = "IF NOT EXISTS "
 	}
+
 	return []string{"CREATE TABLE " + exists + dialect.QuoteIdentifier(operation.Name) + " (\n  " + strings.Join(definitions, ",\n  ") + "\n)"}, nil
 }
 
@@ -80,5 +91,6 @@ func quoteAll(dialect Dialect, names []string) string {
 	for index, name := range names {
 		quoted[index] = dialect.QuoteIdentifier(name)
 	}
+
 	return strings.Join(quoted, ", ")
 }

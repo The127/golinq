@@ -24,21 +24,24 @@ type Number interface {
 // Any is true if the subquery has rows.
 func (Query[T]) Any() bool { panic(outsideLambda) }
 
+// Count is the number of rows of the subquery. It only works inside a query function.
 func (Query[T]) Count() int { panic(outsideLambda) }
 
 // Sum adds up the selected values. Over no rows the result is NULL, so a comparison with it is false.
-func (Query[T]) Sum[V Number](selector func(T) V) V { panic(outsideLambda) }
+func (Query[T]) Sum[V Number](_ func(T) V) V { panic(outsideLambda) }
 
 // Avg is the average of the selected values. Over no rows the result is NULL.
-func (Query[T]) Avg[V Number](selector func(T) V) float64 { panic(outsideLambda) }
+func (Query[T]) Avg[V Number](_ func(T) V) float64 { panic(outsideLambda) }
 
-func (Query[T]) Min[V any](selector func(T) V) V { panic(outsideLambda) }
+// Min is the smallest selected value. It only works inside a query function.
+func (Query[T]) Min[V any](_ func(T) V) V { panic(outsideLambda) }
 
-func (Query[T]) Max[V any](selector func(T) V) V { panic(outsideLambda) }
+// Max is the largest selected value. It only works inside a query function.
+func (Query[T]) Max[V any](_ func(T) V) V { panic(outsideLambda) }
 
 // Contains is true if value is one of the selected values:
 // db.Source[Order]().Select(func(o Order) int { return o.UserID }).Contains(u.ID)
-func (Projected[R]) Contains(value R) bool { panic(outsideLambda) }
+func (Projected[R]) Contains(_ R) bool { panic(outsideLambda) }
 
 // EntityOf is what the precompiler writes to name the table of a subquery.
 func EntityOf[T any]() reflect.Type { return reflect.TypeFor[T]() }

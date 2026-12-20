@@ -63,12 +63,14 @@ type referenceKey struct {
 func newRenderer(dialect Dialect, mapping *Mapping, mainEntity *EntityMap) *renderer {
 	r := &renderer{dialect: dialect, mapping: mapping, references: map[referenceKey]int{}, topLevel: map[int]bool{0: true}}
 	r.rows = []source{{alias: r.newAlias(), entity: mainEntity}}
+
 	return r
 }
 
 func (r *renderer) newAlias() string {
 	alias := fmt.Sprintf("t%d", r.aliasCount)
 	r.aliasCount++
+
 	return alias
 }
 
@@ -81,50 +83,62 @@ func (r *renderer) quote(name string) string { return r.dialect.QuoteIdentifier(
 
 func (r *renderer) allColumns() string {
 	main := r.rows[0]
+
 	columns := make([]string, len(main.entity.Fields))
 	for index, field := range main.entity.Fields {
 		columns[index] = r.quote(main.alias) + "." + r.quote(field.Column)
 	}
+
 	return strings.Join(columns, ", ")
 }
 
 func (r *renderer) fromClause() (string, error) {
 	main := r.rows[0]
+
 	from := " FROM " + r.quote(main.entity.Table) + " AS " + r.quote(main.alias)
 	for index, join := range r.joins {
 		clause, err := r.joinClause(join, index+1)
 		if err != nil {
 			return "", err
 		}
+
 		from += clause
 	}
+
 	return from, nil
 }
 
 // joinClause writes one JOIN. The conditions of the inner query belong in ON.
 func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 	inner := r.rows[innerRow]
+
 	r.refusedReference = "in the keys or conditions of a join"
 	defer func() { r.refusedReference = "" }()
+
 	keyword := " INNER JOIN "
 	if join.nullable {
 		keyword = " LEFT JOIN "
 	}
+
 	conditions, err := r.keyConditions(join, innerRow)
 	if err != nil {
 		return "", err
 	}
+
 	for _, where := range join.innerWheres {
 		condition, err := r.renderBodyAt(where, innerRow)
 		if err != nil {
 			return "", err
 		}
+
 		conditions = append(conditions, condition)
 	}
+
 	on := conditions[0]
 	if len(conditions) > 1 {
 		on = "(" + strings.Join(conditions, " AND ") + ")"
 	}
+
 	return keyword + r.quote(inner.entity.Table) + " AS " + r.quote(inner.alias) + " ON " + on, nil
 }
 
@@ -132,39 +146,49 @@ func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 // condition for each field, matched by field name.
 func (r *renderer) keyConditions(join *joinSpec, innerRow int) ([]string, error) {
 	outer, outerIsStruct := join.outerKey.body.(Projection)
+
 	inner, innerIsStruct := join.innerKey.body.(Projection)
 	if outerIsStruct != innerIsStruct {
 		return nil, fmt.Errorf("linq: the two keys of a join must both be a value or both be a struct")
 	}
+
 	if !outerIsStruct {
 		left, err := r.renderBodyAt(join.outerKey, 0)
 		if err != nil {
 			return nil, err
 		}
+
 		right, err := r.renderBodyAt(join.innerKey, innerRow)
 		if err != nil {
 			return nil, err
 		}
+
 		return []string{"(" + left + " = " + right + ")"}, nil
 	}
+
 	conditions := make([]string, 0, len(outer.Items))
 	for _, item := range outer.Items {
 		matching := slices.IndexFunc(inner.Items, func(other ProjectionItem) bool { return other.Field == item.Field })
 		if matching < 0 {
 			return nil, fmt.Errorf("linq: the keys of a join differ, the inner key has no field %s", item.Field)
 		}
+
 		outerPart, innerPart := join.outerKey, join.innerKey
 		outerPart.body, innerPart.body = item.Value, inner.Items[matching].Value
+
 		left, err := r.renderBodyAt(outerPart, 0)
 		if err != nil {
 			return nil, err
 		}
+
 		right, err := r.renderBodyAt(innerPart, innerRow)
 		if err != nil {
 			return nil, err
 		}
+
 		conditions = append(conditions, "("+left+" = "+right+")")
 	}
+
 	return conditions, nil
 }
 
@@ -176,20 +200,26 @@ func (r *renderer) renderAbsent(node Absent) (string, error) {
 	if !found {
 		return "", fmt.Errorf("linq: a row is tested for absence that is not in scope")
 	}
+
 	reading, err := r.followPath(reading, node.Path)
 	if err != nil {
 		return "", err
 	}
+
 	if reading.first < 1 || reading.first > len(r.joins) {
 		return "", fmt.Errorf("linq: only the row of a join can be tested for absence")
 	}
+
 	key := r.joins[reading.first-1].innerKey
 	if composite, isStruct := key.body.(Projection); isStruct {
 		key.body = composite.Items[0].Value
 	}
+
 	outerScope, outerCaptured := r.scope, r.captured
 	defer func() { r.scope, r.captured = outerScope, outerCaptured }()
+
 	rendered, err := r.renderBodyAt(key, reading.first)
+
 	return "(" + rendered + " IS NULL)", err
 }
 
@@ -214,9 +244,11 @@ func (r *renderer) followPath(reading binding, path []string) (binding, error) {
 			if err != nil {
 				return reading, err
 			}
+
 			reading = followed
 		}
 	}
+
 	return reading, nil
 }
 
@@ -227,21 +259,27 @@ func (r *renderer) followReference(owner binding, fieldName string) (binding, er
 	if ownerType.Kind() == reflect.Pointer {
 		ownerType = ownerType.Elem()
 	}
-	var field reflect.StructField
-	var target reflect.Type
-	var isReference bool
+
+	var (
+		field       reflect.StructField
+		target      reflect.Type
+		isReference bool
+	)
 	if ownerType.Kind() == reflect.Struct {
 		if field, isReference = ownerType.FieldByName(fieldName); isReference {
 			target, isReference = referenceTarget(field.Type)
 		}
 	}
+
 	if !isReference {
 		return owner, fmt.Errorf("linq: %s is not a ManyToOne field of %s", fieldName, ownerType.Name())
 	}
+
 	key := referenceKey{row: owner.first, field: fieldName}
 	if index, joined := r.references[key]; joined {
 		return binding{shape: field.Type, first: index}, nil
 	}
+
 	switch {
 	case r.refusedReference != "":
 		return owner, fmt.Errorf("linq: %s.%s can't be followed %s. Join the table yourself", ownerType.Name(), fieldName, r.refusedReference)
@@ -253,18 +291,22 @@ func (r *renderer) followReference(owner binding, fieldName string) (binding, er
 	if err != nil {
 		return owner, fmt.Errorf("linq: %w", err)
 	}
+
 	ownerRow := r.rows[owner.first]
 	targetRow := source{alias: r.newAlias(), entity: r.mapping.forType(target)}
+
 	keyColumn, err := targetRow.entity.keyColumn(target.Name())
 	if err != nil {
 		return owner, fmt.Errorf("linq: %w", err)
 	}
+
 	r.rows = append(r.rows, targetRow)
 	index := len(r.rows) - 1
 	r.references[key] = index
 	r.topLevel[index] = true
 	r.referenceJoins += " LEFT JOIN " + r.quote(targetRow.entity.Table) + " AS " + r.quote(targetRow.alias) +
 		" ON (" + r.quote(ownerRow.alias) + "." + r.quote(foreignColumn) + " = " + r.quote(targetRow.alias) + "." + r.quote(keyColumn) + ")"
+
 	return binding{shape: field.Type, first: index}, nil
 }
 
@@ -278,6 +320,7 @@ func (r *renderer) renderBody(body bound) (string, error) { return r.renderBodyA
 func (r *renderer) renderBodyAt(body bound, first int) (string, error) {
 	r.captured = body.args
 	r.scope = map[int]binding{0: {shape: body.rowType, first: first}}
+
 	return r.render(body.body)
 }
 
@@ -318,18 +361,23 @@ func (r *renderer) renderField(node Field) (string, error) {
 	if !found {
 		return "", fmt.Errorf("linq: field %s reads a row that is not in scope", node.Name)
 	}
+
 	reading, err := r.followPath(reading, node.Path)
 	if err != nil {
 		return "", err
 	}
+
 	if _, _, isPair := pairTypes(reading.shape); isPair {
 		return "", fmt.Errorf("linq: %s is a joined row, read a column of one side, like p.Right.%s", node.Name, node.Name)
 	}
+
 	row := r.rows[reading.first]
+
 	column, found := row.entity.column(node.Name)
 	if !found {
 		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, node.Name)
 	}
+
 	return r.quote(row.alias) + "." + r.quote(column), nil
 }
 
@@ -345,24 +393,30 @@ func (r *renderer) renderBinary(node Binary) (string, error) {
 			return rendered, err
 		}
 	}
+
 	left, err := r.render(node.Left)
 	if err != nil {
 		return "", err
 	}
+
 	right, err := r.render(node.Right)
 	if err != nil {
 		return "", err
 	}
+
 	if node.Op == OpConcat {
 		return r.dialect.Concat(left, right), nil
 	}
+
 	if node.Op == OpIntDivide {
 		return r.dialect.IntegerDivide(left, right), nil
 	}
+
 	symbol, found := operatorSQL[node.Op]
 	if !found {
 		return "", fmt.Errorf("linq: unknown operator %d", node.Op)
 	}
+
 	return "(" + left + " " + symbol + " " + right + ")", nil
 }
 
@@ -376,10 +430,12 @@ func (r *renderer) renderNullComparison(node Binary) (string, bool, error) {
 			return "", false, nil
 		}
 	}
+
 	rendered, err := r.render(operand)
 	if node.Op == OpEqual {
 		return "(" + rendered + " IS NULL)", true, err
 	}
+
 	return "(" + rendered + " IS NOT NULL)", true, err
 }
 
@@ -390,6 +446,7 @@ func (r *renderer) isNull(node Node) bool {
 	case Param:
 		return isNil(r.captured[node.Index])
 	}
+
 	return false
 }
 
@@ -397,11 +454,13 @@ func isNil(value any) bool {
 	if value == nil {
 		return true
 	}
+
 	reflected := reflect.ValueOf(value)
 	switch reflected.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface:
 		return reflected.IsNil()
 	}
+
 	return false
 }
 
@@ -416,10 +475,12 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		if node.Func == FuncToLower {
 			return "LOWER(" + operand + ")", err
 		}
+
 		return "UPPER(" + operand + ")", err
 	case FuncContains, FuncHasPrefix, FuncHasSuffix:
 		return r.renderLike(node)
 	}
+
 	return "", fmt.Errorf("linq: unknown function %d", node.Func)
 }
 
@@ -428,17 +489,21 @@ func (r *renderer) renderLike(node Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	searched, err := r.renderLikeText(node.Args[1])
 	if err != nil {
 		return "", err
 	}
+
 	pattern := searched
 	if node.Func != FuncHasPrefix {
 		pattern = r.dialect.Concat("'%'", pattern)
 	}
+
 	if node.Func != FuncHasSuffix {
 		pattern = r.dialect.Concat(pattern, "'%'")
 	}
+
 	return "(" + operand + " LIKE " + pattern + " ESCAPE '" + likeEscape + "')", nil
 }
 
@@ -446,6 +511,7 @@ func (r *renderer) renderLike(node Call) (string, error) {
 // so searching for "50%" finds a percent sign. A column can't be escaped this way.
 func (r *renderer) renderLikeText(node Node) (string, error) {
 	var value any
+
 	switch node := node.(type) {
 	case Const:
 		value = node.Value
@@ -454,9 +520,11 @@ func (r *renderer) renderLikeText(node Node) (string, error) {
 	default:
 		return r.render(node)
 	}
+
 	if reflected := reflect.ValueOf(value); reflected.Kind() == reflect.String {
 		value = escapeLike(reflected.String())
 	}
+
 	return r.bindArgument(value), nil
 }
 
@@ -469,19 +537,23 @@ func (r *renderer) renderInList(node InList) (string, error) {
 	if !isParam {
 		return "", fmt.Errorf("linq: the list of an IN test must be a captured slice")
 	}
+
 	elements := reflect.ValueOf(r.captured[list.Index])
 	if elements.Len() == 0 {
 		// "IN ()" is a syntax error, and nothing is in an empty list.
 		return "(1 = 0)", nil
 	}
+
 	value, err := r.render(node.Value)
 	if err != nil {
 		return "", err
 	}
+
 	placeholders := make([]string, elements.Len())
 	for index := range placeholders {
 		placeholders[index] = r.bindArgument(elements.Index(index).Interface())
 	}
+
 	return "(" + value + " IN (" + strings.Join(placeholders, ", ") + "))", nil
 }
 
@@ -493,21 +565,27 @@ func (r *renderer) renderApply(node Apply) (string, error) {
 	if !isParam {
 		return "", fmt.Errorf("linq: a predicate in a subquery must be a captured value")
 	}
+
 	predicate, isPredicate := r.captured[param.Index].(translated)
 	if !isPredicate {
 		return "", fmt.Errorf("linq: %T is not a linq.Predicate", r.captured[param.Index])
 	}
+
 	body, args, err := predicate.translation()
 	if err != nil {
 		return "", err
 	}
+
 	reading, found := r.scope[node.Source]
 	if !found {
 		return "", fmt.Errorf("linq: a predicate reads a row that is not in scope")
 	}
+
 	outerScope, outerCaptured := r.scope, r.captured
 	defer func() { r.scope, r.captured = outerScope, outerCaptured }()
+
 	r.scope, r.captured = map[int]binding{0: reading}, args
+
 	return r.render(body)
 }
 
@@ -517,13 +595,16 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	if err := r.mapping.validate(node.Entity); err != nil {
 		return "", err
 	}
+
 	var value string
+
 	if node.Kind == SubIn {
 		var err error
 		if value, err = r.render(node.Value); err != nil {
 			return "", err
 		}
 	}
+
 	// The subquery's source stays in scope after it, which does no harm because
 	// the precompiler gives every subquery of a lambda its own source number.
 	subquerySource := source{alias: r.newAlias(), entity: r.mapping.forType(node.Entity)}
@@ -531,6 +612,7 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	r.scope[node.Source] = binding{shape: node.Entity, first: len(r.rows) - 1}
 
 	var selected string
+
 	switch node.Kind {
 	case SubAny:
 		selected = "1"
@@ -541,6 +623,7 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		selected = selector
 		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate {
 			selected = function + "(" + selector + ")"
@@ -548,21 +631,27 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	default:
 		return "", fmt.Errorf("linq: unknown subquery kind %d", node.Kind)
 	}
+
 	var conditions []string
+
 	if node.Via.Name != "" {
 		link, err := r.renderNavigation(node, subquerySource)
 		if err != nil {
 			return "", err
 		}
+
 		conditions = append(conditions, link)
 	}
+
 	for _, where := range node.Wheres {
 		condition, err := r.render(where)
 		if err != nil {
 			return "", err
 		}
+
 		conditions = append(conditions, condition)
 	}
+
 	statement := "SELECT " + selected + " FROM " + r.quote(subquerySource.entity.Table) + " AS " + r.quote(subquerySource.alias)
 	if len(conditions) > 0 {
 		statement += " WHERE " + strings.Join(conditions, " AND ")
@@ -574,6 +663,7 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	case SubIn:
 		return "(" + value + " IN (" + statement + "))", nil
 	}
+
 	return "(" + statement + ")", nil
 }
 
@@ -584,11 +674,14 @@ func (r *renderer) whereClause(wheres []bound) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		conditions[index] = condition
 	}
+
 	if len(conditions) == 0 {
 		return "", nil
 	}
+
 	return " WHERE " + strings.Join(conditions, " AND "), nil
 }
 
@@ -599,14 +692,18 @@ func (r *renderer) orderByClause(orders []order) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		if order.descending {
 			key += " DESC"
 		}
+
 		keys[index] = key
 	}
+
 	if len(keys) == 0 {
 		return "", nil
 	}
+
 	return " ORDER BY " + strings.Join(keys, ", "), nil
 }
 
@@ -617,26 +714,33 @@ func (r *renderer) renderNavigation(node Subquery, child source) (string, error)
 	if !found {
 		return "", fmt.Errorf("linq: %s reads a row that is not in scope", node.Via.Name)
 	}
+
 	owner, err := r.followPath(owner, node.Via.Path)
 	if err != nil {
 		return "", err
 	}
+
 	ownerType := owner.shape
 	if ownerType.Kind() == reflect.Pointer {
 		ownerType = ownerType.Elem()
 	}
+
 	if _, isMany := collectionTarget(mustField(ownerType, node.Via.Name).Type); !isMany {
 		return "", fmt.Errorf("linq: %s.%s is not a OneToMany field", ownerType.Name(), node.Via.Name)
 	}
+
 	foreignColumn, err := r.mapping.foreignKeyColumn(ownerType, node.Via.Name)
 	if err != nil {
 		return "", fmt.Errorf("linq: %w", err)
 	}
+
 	ownerRow := r.rows[owner.first]
+
 	keyColumn, err := ownerRow.entity.keyColumn(ownerType.Name())
 	if err != nil {
 		return "", fmt.Errorf("linq: %w", err)
 	}
+
 	return "(" + r.quote(child.alias) + "." + r.quote(foreignColumn) + " = " + r.quote(ownerRow.alias) + "." + r.quote(keyColumn) + ")", nil
 }
 
@@ -647,6 +751,7 @@ func (r *renderer) renderValue(value any) (string, error) {
 	if !r.inlineNumbers {
 		return r.bindArgument(value), nil
 	}
+
 	reflected := reflect.ValueOf(value)
 	switch reflected.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -658,8 +763,10 @@ func (r *renderer) renderValue(value any) (string, error) {
 		if math.IsNaN(number) || math.IsInf(number, 0) {
 			return "", errors.New("linq: a key of a group can't hold NaN or infinity")
 		}
+
 		return strconv.FormatFloat(number, 'f', -1, 64), nil
 	}
+
 	return "", fmt.Errorf("linq: a key of a group can only hold numbers besides columns, not %v. Group by a column and keep the calculation in Select", value)
 }
 
@@ -668,17 +775,22 @@ func (r *renderer) groupByClause(key *bound) (string, error) {
 	if key == nil {
 		return "", nil
 	}
+
 	r.inlineNumbers = true
 	defer func() { r.inlineNumbers = false }()
+
 	items := projectionItems(key.body)
+
 	columns := make([]string, len(items))
 	for index, item := range items {
 		column, err := r.renderBody(bound{body: item.Value, args: key.args, rowType: key.rowType})
 		if err != nil {
 			return "", err
 		}
+
 		columns[index] = column
 	}
+
 	return " GROUP BY " + strings.Join(columns, ", "), nil
 }
 
@@ -686,14 +798,17 @@ func (r *renderer) havingClause(conditions []bound) (string, error) {
 	if len(conditions) == 0 {
 		return "", nil
 	}
+
 	rendered := make([]string, len(conditions))
 	for index, condition := range conditions {
 		text, err := r.renderBody(condition)
 		if err != nil {
 			return "", err
 		}
+
 		rendered[index] = text
 	}
+
 	return " HAVING " + strings.Join(rendered, " AND "), nil
 }
 
@@ -703,9 +818,12 @@ func (r *renderer) renderGroupKey(node GroupKey) (string, error) {
 	if r.groupKey == nil {
 		return "", errors.New("linq: g.Key can only be read in a function after GroupBy")
 	}
+
 	items := projectionItems(r.groupKey.body)
 	_, isStruct := r.groupKey.body.(Projection)
+
 	var chosen Node
+
 	switch {
 	case len(node.Path) == 0 && !isStruct:
 		chosen = items[0].Value
@@ -718,11 +836,15 @@ func (r *renderer) renderGroupKey(node GroupKey) (string, error) {
 		if index < 0 {
 			return "", fmt.Errorf("linq: the key of the group has no field %s", node.Path[0])
 		}
+
 		chosen = items[index].Value
 	}
+
 	outerArgs, outerScope := r.captured, r.scope
+
 	r.inlineNumbers = true
 	defer func() { r.captured, r.scope, r.inlineNumbers = outerArgs, outerScope, false }()
+
 	return r.renderBodyAt(bound{body: chosen, args: r.groupKey.args, rowType: r.groupKey.rowType}, 0)
 }
 
@@ -731,10 +853,13 @@ func (r *renderer) renderAggregate(node Aggregate) (string, error) {
 	if node.Kind == SubCount {
 		return "COUNT(*)", nil
 	}
+
 	function, known := aggregateFunctions[node.Kind]
 	if !known || node.Selector == nil {
 		return "", fmt.Errorf("linq: cannot render the aggregate %d", node.Kind)
 	}
+
 	selected, err := r.render(node.Selector)
+
 	return function + "(" + selected + ")", err
 }

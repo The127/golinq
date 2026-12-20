@@ -29,10 +29,13 @@ func pairTypes(shape reflect.Type) (left, right reflect.Type, isPair bool) {
 	if shape.Kind() == reflect.Pointer {
 		shape = shape.Elem()
 	}
+
 	if !shape.Implements(pairInterface) {
 		return nil, nil, false
 	}
+
 	left, right = reflect.Zero(shape).Interface().(pair).pairTypes()
+
 	return left, right, true
 }
 
@@ -42,6 +45,7 @@ func rowCount(shape reflect.Type) int {
 	if !isPair {
 		return 1
 	}
+
 	return rowCount(left) + rowCount(right)
 }
 
@@ -52,7 +56,9 @@ func leafTypes(shape reflect.Type) []reflect.Type {
 		if shape.Kind() == reflect.Pointer {
 			shape = shape.Elem()
 		}
+
 		return []reflect.Type{shape}
 	}
+
 	return append(leafTypes(left), leafTypes(right)...)
 }

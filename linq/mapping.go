@@ -60,6 +60,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied.Fields = slices.Clone(entity.Fields)
 	copied.Indexes = slices.Clone(entity.Indexes)
 	copied.Relations = maps.Clone(entity.Relations)
+
 	return &copied
 }
 
@@ -68,10 +69,12 @@ func (entity *EntityMap) keyColumn(entityName string) (string, error) {
 	if entity.Key == "" {
 		return "", fmt.Errorf("%s has no key. Name a field ID, mark one with the tag `db:\",key\"`, or call HasKey in its configuration", entityName)
 	}
+
 	column, found := entity.column(entity.Key)
 	if !found {
 		return "", fmt.Errorf("the key %s of %s is not a mapped field", entity.Key, entityName)
 	}
+
 	return column, nil
 }
 
@@ -81,6 +84,7 @@ func (entity *EntityMap) column(fieldName string) (string, bool) {
 			return field.Column, true
 		}
 	}
+
 	return "", false
 }
 
@@ -124,11 +128,13 @@ func newMapping() *Mapping {
 func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
 	mapping.mu.Lock()
 	defer mapping.mu.Unlock()
+
 	entity, found := mapping.entities[entityType]
 	if !found {
 		entity = defaultEntityMap(entityType)
 		mapping.entities[entityType] = entity
 	}
+
 	return entity
 }
 
@@ -136,6 +142,7 @@ func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
 func (mapping *Mapping) replace(entityType reflect.Type, entity *EntityMap) {
 	mapping.mu.Lock()
 	defer mapping.mu.Unlock()
+
 	mapping.entities[entityType] = entity
 	clear(mapping.validated)
 }
@@ -144,6 +151,7 @@ func (mapping *Mapping) replace(entityType reflect.Type, entity *EntityMap) {
 func (mapping *Mapping) register(entityType reflect.Type) {
 	mapping.mu.Lock()
 	defer mapping.mu.Unlock()
+
 	if !slices.Contains(mapping.registered, entityType) {
 		mapping.registered = append(mapping.registered, entityType)
 	}
@@ -155,36 +163,47 @@ type keylessMarker interface{ Keyless() }
 
 func defaultEntityMap(entityType reflect.Type) *EntityMap {
 	entity := &EntityMap{Table: snakeCase(entityType.Name()) + "s", Relations: map[string]string{}}
+
 	instance := reflect.New(entityType).Interface()
 	if namer, hasName := instance.(tableNamer); hasName {
 		entity.Table = namer.TableName()
 	}
+
 	_, entity.Keyless = instance.(keylessMarker)
 	if entityType.Kind() != reflect.Struct {
 		return entity
 	}
+
 	for index := range entityType.NumField() {
 		field := entityType.Field(index)
 		if !field.IsExported() {
 			continue
 		}
+
 		if fieldIsNavigation(field.Type) {
 			if tagged, hasTag := field.Tag.Lookup("fk"); hasTag {
 				entity.Relations[field.Name] = tagged
 			}
+
 			continue
 		}
-		var mapped FieldMap
-		var err error
+
+		var (
+			mapped FieldMap
+			err    error
+		)
+
 		column := snakeCase(field.Name)
 		if tag, found := field.Tag.Lookup("db"); found {
 			if tag == "-" {
 				continue
 			}
+
 			name, options, _ := strings.Cut(tag, ",")
 			if name != "" {
 				column = name
 			}
+
 			for _, option := range strings.Split(options, ",") {
 				switch option {
 				case "":
@@ -197,16 +216,21 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 				}
 			}
 		}
+
 		mapped.Name, mapped.Column, mapped.Index = field.Name, column, index
+
 		mapped.SQLType = field.Tag.Get("coltype")
 		if length, hasLength := field.Tag.Lookup("max"); hasLength {
 			if mapped.MaxLength, err = strconv.Atoi(length); err != nil || mapped.MaxLength < 1 {
 				entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the max tag must be a number above 0, not %q", entityType.Name(), field.Name, length))
 			}
 		}
+
 		entity.Fields = append(entity.Fields, mapped)
 	}
+
 	entity.Key = conventionalKey(entityType, entity.taggedKeys)
+
 	return entity
 }
 
@@ -217,12 +241,14 @@ func conventionalKey(entityType reflect.Type, tagged []string) string {
 	if len(tagged) > 0 {
 		return tagged[0]
 	}
+
 	for index := range entityType.NumField() {
 		name := entityType.Field(index).Name
 		if entityType.Field(index).IsExported() && (strings.EqualFold(name, "ID") || strings.EqualFold(name, entityType.Name()+"ID")) {
 			return name
 		}
 	}
+
 	return ""
 }
 
@@ -230,7 +256,9 @@ var navigationType = reflect.TypeFor[interface{ navigation() }]()
 
 func snakeCase(name string) string {
 	runes := []rune(name)
+
 	var snake strings.Builder
+
 	for index, char := range runes {
 		if unicode.IsUpper(char) {
 			startsWord := index > 0 && (unicode.IsLower(runes[index-1]) || unicode.IsDigit(runes[index-1]) ||
@@ -238,9 +266,12 @@ func snakeCase(name string) string {
 			if startsWord {
 				snake.WriteByte('_')
 			}
+
 			char = unicode.ToLower(char)
 		}
+
 		snake.WriteRune(char)
 	}
+
 	return snake.String()
 }

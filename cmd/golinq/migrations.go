@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golinq/migrate"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,8 +14,6 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v3"
-
-	"golinq/migrate"
 )
 
 // now is the clock that names new migrations. Tests replace it.
@@ -114,18 +113,23 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 	if name == "" {
 		return errors.New("name the migration, like `golinq migrations add create_books`")
 	}
+
 	p, err := findProject(ctx)
 	if err != nil {
 		return err
 	}
+
 	directory := p.directory(command.String("dir"))
+
 	existing, err := migrationIDs(directory)
 	if err != nil {
 		return err
 	}
+
 	if slices.ContainsFunc(existing, func(id string) bool { return strings.HasSuffix(id, "_"+name) }) {
 		return fmt.Errorf("a migration named %s exists already", name)
 	}
+
 	previous, err := lastSnapshot(directory, existing)
 	if err != nil {
 		return err
@@ -135,10 +139,12 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 	if err != nil {
 		return err
 	}
+
 	var output bytes.Buffer
 	if err := p.run(ctx, tool{Model: model}, []string{"snapshot"}, nil, &output); err != nil {
 		return err
 	}
+
 	current, err := migrate.ParseSnapshot(output.Bytes())
 	if err != nil {
 		return fmt.Errorf("reading the model: %w", err)
@@ -148,27 +154,33 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 	if err != nil {
 		return err
 	}
+
 	if len(up) == 0 {
 		fmt.Fprintln(command.Root().Writer, "The model has not changed since the last migration, so there is nothing to add.")
 		return nil
 	}
+
 	down, _, err := migrate.Diff(current, previous)
 	if err != nil {
 		return err
 	}
 
 	id := now().UTC().Format("20060102150405") + "_" + name
+
 	source, err := migrate.GenerateFile(packageName(directory), id, up, down, warnings)
 	if err != nil {
 		return fmt.Errorf("writing the migration: %w", err)
 	}
+
 	encoded, err := current.Marshal()
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
 	}
+
 	for path, content := range map[string][]byte{
 		filepath.Join(directory, id+".go"):          source,
 		filepath.Join(directory, id+snapshotSuffix): encoded,
@@ -177,10 +189,13 @@ func addMigration(ctx context.Context, command *cli.Command) error {
 			return err
 		}
 	}
+
 	for _, warning := range warnings {
 		fmt.Fprintf(command.Root().ErrWriter, "warning: %s\n", warning)
 	}
+
 	fmt.Fprintf(command.Root().Writer, "Added %s\n", filepath.Join(directory, id+".go"))
+
 	return nil
 }
 
@@ -189,21 +204,27 @@ func removeMigration(ctx context.Context, command *cli.Command) error {
 	if err != nil {
 		return err
 	}
+
 	directory := p.directory(command.String("dir"))
+
 	ids, err := migrationIDs(directory)
 	if err != nil {
 		return err
 	}
+
 	if len(ids) == 0 {
 		return errors.New("there is no migration to remove")
 	}
+
 	last := ids[len(ids)-1]
 	for _, path := range []string{filepath.Join(directory, last+".go"), filepath.Join(directory, last+snapshotSuffix)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
+
 	fmt.Fprintf(command.Root().Writer, "Removed %s\n", last)
+
 	return nil
 }
 
@@ -212,17 +233,22 @@ func listMigrations(ctx context.Context, command *cli.Command) error {
 	if err != nil {
 		return err
 	}
+
 	directory := p.directory(command.String("dir"))
+
 	ids, err := migrationIDs(directory)
 	if err != nil {
 		return err
 	}
+
 	if command.String("connection") == "" {
 		for _, id := range ids {
 			fmt.Fprintln(command.Root().Writer, id)
 		}
+
 		return nil
 	}
+
 	return p.runMigrations(ctx, command, directory, "list", nil)
 }
 
@@ -231,11 +257,14 @@ func updateDatabase(ctx context.Context, command *cli.Command) error {
 	if err != nil {
 		return err
 	}
+
 	directory := p.directory(command.String("dir"))
+
 	var arguments []string
 	if target := command.Args().First(); target != "" {
 		arguments = []string{"-target", target}
 	}
+
 	return p.runMigrations(ctx, command, directory, "update", arguments)
 }
 
@@ -246,7 +275,9 @@ func (p project) runMigrations(ctx context.Context, command *cli.Command, direct
 	if providerName == "" || connection == "" {
 		return errors.New("name the database with --provider and --connection, or with GOLINQ_PROVIDER and GOLINQ_CONNECTION")
 	}
+
 	driverImports := map[string]string{"postgres": "github.com/jackc/pgx/v5/stdlib", "mysql": "github.com/go-sql-driver/mysql"}
+
 	driverImport := command.String("driver-import")
 	if driverImport == "" {
 		var known bool
@@ -254,7 +285,9 @@ func (p project) runMigrations(ctx context.Context, command *cli.Command, direct
 			return fmt.Errorf("the provider %q is not known, use postgres or mysql", providerName)
 		}
 	}
+
 	program := tool{Blank: []string{driverImport}}
+
 	if ids, err := migrationIDs(directory); err != nil {
 		return err
 	} else if len(ids) > 0 {
@@ -262,12 +295,16 @@ func (p project) runMigrations(ctx context.Context, command *cli.Command, direct
 		if err != nil {
 			return err
 		}
+
 		program.Blank = append(program.Blank, migrations)
 	}
+
 	environment := []string{"GOLINQ_PROVIDER=" + providerName, "GOLINQ_CONNECTION=" + connection}
+
 	if driver := command.String("driver"); driver != "" {
 		arguments = append(arguments, "-driver", driver)
 	}
+
 	return p.run(ctx, program, append([]string{subcommand}, arguments...), environment, command.Root().Writer)
 }
 
@@ -276,6 +313,7 @@ func (p project) directory(path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
+
 	return filepath.Join(p.root, path)
 }
 
@@ -285,16 +323,21 @@ func migrationIDs(directory string) ([]string, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	var ids []string
+
 	for _, entry := range entries {
 		if id, isSnapshot := strings.CutSuffix(entry.Name(), snapshotSuffix); isSnapshot {
 			ids = append(ids, id)
 		}
 	}
+
 	slices.Sort(ids)
+
 	return ids, nil
 }
 
@@ -303,10 +346,12 @@ func lastSnapshot(directory string, ids []string) (migrate.Snapshot, error) {
 	if len(ids) == 0 {
 		return migrate.Snapshot{}, nil
 	}
-	encoded, err := os.ReadFile(filepath.Join(directory, ids[len(ids)-1]+snapshotSuffix))
+
+	encoded, err := os.ReadFile(filepath.Join(directory, ids[len(ids)-1]+snapshotSuffix)) //nolint:gosec // the path is in the user's own project
 	if err != nil {
 		return migrate.Snapshot{}, err
 	}
+
 	return migrate.ParseSnapshot(encoded)
 }
 
@@ -320,19 +365,23 @@ func packageName(directory string) string {
 		if !strings.HasSuffix(entry.Name(), ".go") {
 			continue
 		}
-		source, err := os.ReadFile(filepath.Join(directory, entry.Name()))
+
+		source, err := os.ReadFile(filepath.Join(directory, entry.Name())) //nolint:gosec // the path is in the user's own project
 		if err != nil {
 			continue
 		}
+
 		for _, line := range strings.Split(string(source), "\n") {
 			if name, isPackage := strings.CutPrefix(line, "package "); isPackage {
 				return strings.TrimSpace(name)
 			}
 		}
 	}
+
 	name := invalidPackageCharacters.ReplaceAllString(strings.ToLower(filepath.Base(directory)), "_")
 	if name == "" || (name[0] >= '0' && name[0] <= '9') {
 		name = "m" + name
 	}
+
 	return name
 }

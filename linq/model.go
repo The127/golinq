@@ -22,11 +22,13 @@ import (
 // SQL. Validate finds it before the first query does.
 func (db *DB) Validate(entityTypes ...reflect.Type) error {
 	var failures []error
+
 	for _, entityType := range entityTypes {
 		if err := db.mapping.validate(entityType); err != nil {
 			failures = append(failures, err)
 		}
 	}
+
 	return errors.Join(failures...)
 }
 
@@ -37,20 +39,26 @@ func (mapping *Mapping) validate(entityType reflect.Type) error {
 	mapping.mu.Lock()
 	known, isKnown := mapping.validated[entityType]
 	mapping.mu.Unlock()
+
 	if isKnown {
 		return known
 	}
 
 	var problems []string
+
 	visited := map[reflect.Type]bool{}
+
 	var visit func(reflect.Type)
+
 	visit = func(current reflect.Type) {
 		if visited[current] {
 			return
 		}
+
 		visited[current] = true
 		found, targets := mapping.problemsOf(current)
 		problems = append(problems, found...)
+
 		for _, target := range targets {
 			visit(target)
 		}
@@ -61,9 +69,11 @@ func (mapping *Mapping) validate(entityType reflect.Type) error {
 	if len(problems) > 0 {
 		result = errors.New("linq: the mapping is not valid:\n  - " + strings.Join(problems, "\n  - "))
 	}
+
 	mapping.mu.Lock()
 	mapping.validated[entityType] = result
 	mapping.mu.Unlock()
+
 	return result
 }
 
@@ -74,6 +84,7 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 	if entityType.Kind() != reflect.Struct {
 		return []string{fmt.Sprintf("%s is not a struct, so it can't be an entity", entityType)}, nil
 	}
+
 	entity := mapping.forType(entityType)
 
 	problems = append(problems, entity.tagProblems...)
@@ -89,14 +100,17 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 	}
 
 	columns := map[string]string{}
+
 	for _, field := range entity.Fields {
 		fieldType := entityType.Field(field.Index).Type
 		if !isColumnType(fieldType) {
 			problems = append(problems, fmt.Sprintf("%s.%s of type %s can't be a column. Leave it out with the tag `db:\"-\"`, or make it a navigation property", name, field.Name, fieldType))
 		}
+
 		if other, taken := columns[field.Column]; taken {
 			problems = append(problems, fmt.Sprintf("%s.%s and %s.%s both map to the column %s", name, other, name, field.Name, field.Column))
 		}
+
 		columns[field.Column] = field.Name
 	}
 
@@ -105,16 +119,19 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 		if !field.IsExported() || !fieldIsNavigation(field.Type) {
 			continue
 		}
+
 		target, err := mapping.navigationTarget(entityType, field.Name)
 		if err != nil {
 			problems = append(problems, err.Error())
 			continue
 		}
+
 		targets = append(targets, target)
 		if _, err := mapping.foreignKeyColumn(entityType, field.Name); err != nil {
 			problems = append(problems, err.Error())
 		}
 	}
+
 	return problems, targets
 }
 
@@ -123,18 +140,21 @@ func isColumnType(fieldType reflect.Type) bool {
 	if fieldType.Kind() == reflect.Pointer {
 		fieldType = fieldType.Elem()
 	}
+
 	switch {
 	case reflect.PointerTo(fieldType).Implements(scannerType) || fieldType == reflect.TypeFor[time.Time]():
 		return true
 	case fieldType.Kind() == reflect.Slice:
 		return fieldType.Elem().Kind() == reflect.Uint8
 	}
+
 	switch fieldType.Kind() {
 	case reflect.Bool, reflect.String, reflect.Float32, reflect.Float64,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return true
 	}
+
 	return false
 }
 
@@ -146,6 +166,7 @@ func (mapping *Mapping) navigationTarget(ownerType reflect.Type, fieldName strin
 	if !found {
 		return nil, fmt.Errorf("%s has no field %s", ownerType.Name(), fieldName)
 	}
+
 	target, isMany := collectionTarget(field.Type)
 	if !isMany {
 		var isOne bool
@@ -153,9 +174,11 @@ func (mapping *Mapping) navigationTarget(ownerType reflect.Type, fieldName strin
 			return nil, fmt.Errorf("%s.%s is not a OneToMany or ManyToOne field", ownerType.Name(), fieldName)
 		}
 	}
+
 	if target.Kind() != reflect.Struct {
 		return nil, fmt.Errorf("%s.%s leads to %s, which is not a struct", ownerType.Name(), fieldName, target)
 	}
+
 	return target, nil
 }
 
@@ -167,10 +190,12 @@ func (mapping *Mapping) foreignKey(ownerType reflect.Type, fieldName string) (st
 	if explicit := mapping.forType(ownerType).Relations[fieldName]; explicit != "" {
 		return explicit, nil
 	}
+
 	target, err := mapping.navigationTarget(ownerType, fieldName)
 	if err != nil {
 		return "", err
 	}
+
 	_, isMany := collectionTarget(mustField(ownerType, fieldName).Type)
 	label := ownerType.Name() + "." + fieldName
 	hint := "Add a field with that name, or name the foreign key with the tag `fk:\"...\"` or HasForeignKey"
@@ -181,10 +206,12 @@ func (mapping *Mapping) foreignKey(ownerType reflect.Type, fieldName string) (st
 		if targetKey == "" {
 			return "", fmt.Errorf("%s leads to %s, which has no key to point to", label, target.Name())
 		}
+
 		candidates := unique(fieldName+targetKey, target.Name()+targetKey)
 		if found, ok := fieldNamed(ownerType, candidates); ok {
 			return found, nil
 		}
+
 		return "", fmt.Errorf("%s needs a foreign key and has none named %s. %s", label, strings.Join(candidates, " or "), hint)
 	}
 
@@ -194,26 +221,34 @@ func (mapping *Mapping) foreignKey(ownerType reflect.Type, fieldName string) (st
 	if ownerKey == "" {
 		return "", fmt.Errorf("%s leads to rows that point to %s, which has no key to point to", label, ownerType.Name())
 	}
+
 	var inverses []string
+
 	for index := range target.NumField() {
 		field := target.Field(index)
 		if pointed, isOne := referenceTarget(field.Type); isOne && pointed == ownerType && field.IsExported() {
 			inverses = append(inverses, field.Name)
 		}
 	}
+
 	if len(inverses) > 1 {
 		return "", fmt.Errorf("%s can't tell which of %s.%s is its other side. Name the foreign key with the tag `fk:\"...\"` or HasForeignKey", label, target.Name(), strings.Join(inverses, " and "))
 	}
+
 	candidates := []string{ownerType.Name() + ownerKey}
+
 	if len(inverses) == 1 {
 		if explicit := mapping.forType(target).Relations[inverses[0]]; explicit != "" {
 			return explicit, nil
 		}
+
 		candidates = unique(inverses[0]+ownerKey, ownerType.Name()+ownerKey)
 	}
+
 	if found, ok := fieldNamed(target, candidates); ok {
 		return found, nil
 	}
+
 	return "", fmt.Errorf("%s needs a foreign key on %s and has none named %s. %s", label, target.Name(), strings.Join(candidates, " or "), hint)
 }
 
@@ -223,15 +258,19 @@ func (mapping *Mapping) foreignKeyColumn(ownerType reflect.Type, fieldName strin
 	if err != nil {
 		return "", err
 	}
+
 	target, _ := mapping.navigationTarget(ownerType, fieldName)
+
 	holder := ownerType
 	if _, isMany := collectionTarget(mustField(ownerType, fieldName).Type); isMany {
 		holder = target
 	}
+
 	column, mapped := mapping.forType(holder).column(foreign)
 	if !mapped {
 		return "", fmt.Errorf("%s.%s uses the foreign key %s, which is not a mapped field of %s", ownerType.Name(), fieldName, foreign, holder.Name())
 	}
+
 	return column, nil
 }
 
@@ -243,6 +282,7 @@ func unique(names ...string) []string {
 			kept = append(kept, name)
 		}
 	}
+
 	return kept
 }
 
@@ -260,5 +300,6 @@ func fieldNamed(structType reflect.Type, candidates []string) (string, bool) {
 			}
 		}
 	}
+
 	return "", false
 }

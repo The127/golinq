@@ -3,13 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"golinq/internal/precompile"
 	"io"
 	"os"
 	"os/exec"
 
 	"github.com/urfave/cli/v3"
-
-	"golinq/internal/precompile"
 )
 
 // goCommand is `golinq <name> [go flags] [packages]`. It runs `go <name>` on
@@ -37,19 +36,23 @@ func runGo(ctx context.Context, goCommand string, goArguments []string, stdout, 
 	if err != nil {
 		return err
 	}
+
 	return runGoWithOverlay(ctx, overlayPath, goCommand, goArguments, stdout, stderr)
 }
 
 // runGoWithOverlay runs go with the precompiled sources, and returns the exit code of go as an error.
 func runGoWithOverlay(ctx context.Context, overlayPath, goCommand string, goArguments []string, stdout, stderr io.Writer) error {
-	command := exec.CommandContext(ctx, "go", append([]string{goCommand, "-overlay=" + overlayPath}, goArguments...)...)
+	command := exec.CommandContext(ctx, "go", append([]string{goCommand, "-overlay=" + overlayPath}, goArguments...)...) //nolint:gosec // golinq runs the go tool with the flags the user gave it
+
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stdout, stderr
 	if err := command.Run(); err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
 			return cli.Exit("", exitError.ExitCode())
 		}
+
 		return err
 	}
+
 	return nil
 }

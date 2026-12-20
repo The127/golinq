@@ -3,33 +3,39 @@ package postgres
 
 import (
 	"fmt"
-	"strings"
-
 	"golinq/linq"
+	"strings"
 )
 
+// Dialect writes the SQL of PostgreSQL.
 type Dialect struct{}
 
 var _ linq.Dialect = Dialect{}
 
+// QuoteIdentifier wraps name in double quotes and doubles the quotes inside it.
 func (Dialect) QuoteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
+// Placeholder is a dollar sign and the position of the argument.
 func (Dialect) Placeholder(position int) string { return fmt.Sprintf("$%d", position) }
 
 // IntegerDivide uses "/", which truncates when both sides are integers.
 func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " / " + right + ")" }
 
+// Concat joins two texts with ||.
 func (Dialect) Concat(left, right string) string { return "(" + left + " || " + right + ")" }
 
+// Paging writes LIMIT and OFFSET.
 func (Dialect) Paging(take, skip *int) string {
 	var clause string
 	if take != nil {
 		clause += fmt.Sprintf(" LIMIT %d", *take)
 	}
+
 	if skip != nil {
 		clause += fmt.Sprintf(" OFFSET %d", *skip)
 	}
+
 	return clause
 }

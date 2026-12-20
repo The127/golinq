@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"golinq/internal/precompile"
 	"io"
 	"os"
 	"os/exec"
@@ -16,8 +17,6 @@ import (
 
 	"github.com/urfave/cli/v3"
 	"golang.org/x/tools/go/packages"
-
-	"golinq/internal/precompile"
 )
 
 // project is the module that the command works in. The command runs from
@@ -32,15 +31,19 @@ func findProject(ctx context.Context) (project, error) {
 	if err != nil {
 		return project{}, fmt.Errorf("finding the module: %w", err)
 	}
+
 	modFile := strings.TrimSpace(string(output))
 	if modFile == "" || modFile == os.DevNull {
 		return project{}, errors.New("run this command inside a Go module")
 	}
+
 	root := filepath.Dir(modFile)
+
 	output, err = exec.CommandContext(ctx, "go", "list", "-m").Output()
 	if err != nil {
 		return project{}, fmt.Errorf("reading the module path: %w", err)
 	}
+
 	return project{root: root, modulePath: strings.TrimSpace(string(output))}, nil
 }
 
@@ -50,9 +53,11 @@ func (p project) importPath(directory string) (string, error) {
 	if err != nil || strings.HasPrefix(relative, "..") {
 		return "", fmt.Errorf("%s is not inside the module", directory)
 	}
+
 	if relative == "." {
 		return p.modulePath, nil
 	}
+
 	return p.modulePath + "/" + filepath.ToSlash(relative), nil
 }
 
@@ -62,15 +67,19 @@ func (p project) findModel(pattern string) (string, error) {
 	if pattern == "" {
 		pattern = "./..."
 	}
+
 	loaded, err := packages.Load(&packages.Config{Dir: p.root, Mode: packages.NeedName | packages.NeedSyntax | packages.NeedFiles}, pattern)
 	if err != nil {
 		return "", err
 	}
+
 	var found []string
+
 	for _, pkg := range loaded {
 		if pkg.Name == "main" || strings.HasPrefix(strings.TrimPrefix(pkg.PkgPath, p.modulePath), "/_") {
 			continue
 		}
+
 		for _, file := range pkg.Syntax {
 			for _, declaration := range file.Decls {
 				if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Recv == nil && function.Name.Name == "ConfigureModel" {
@@ -79,7 +88,9 @@ func (p project) findModel(pattern string) (string, error) {
 			}
 		}
 	}
+
 	slices.Sort(found)
+
 	found = slices.Compact(found)
 	switch len(found) {
 	case 1:
@@ -87,6 +98,7 @@ func (p project) findModel(pattern string) (string, error) {
 	case 0:
 		return "", errors.New("found no function ConfigureModel(db *linq.DB) error. Write one that adds your entities with db.Entity and applies your configurations, or name its package with --model")
 	}
+
 	return "", fmt.Errorf("found ConfigureModel in more than one package (%s). Name one with --model", strings.Join(found, ", "))
 }
 
@@ -130,28 +142,35 @@ func (p project) run(ctx context.Context, program tool, arguments, environment [
 	if err != nil {
 		return err
 	}
+
 	var source bytes.Buffer
 	if err := toolSource.Execute(&source, program); err != nil {
 		return err
 	}
+
 	if err := precompile.AddFile(overlayPath, filepath.Join(p.root, "_golinq", "tool", "main.go"), source.Bytes()); err != nil {
 		return err
 	}
 
-	command := exec.CommandContext(ctx, "go", append([]string{"run", "-overlay=" + overlayPath, "./_golinq/tool"}, arguments...)...)
+	command := exec.CommandContext(ctx, "go", append([]string{"run", "-overlay=" + overlayPath, "./_golinq/tool"}, arguments...)...) //nolint:gosec // golinq runs the go tool with the flags the user gave it
 	command.Dir = p.root
+
 	command.Env = append(os.Environ(), environment...)
 	command.Stderr = os.Stderr
+
 	command.Stdout = stdout
 	if stdout == nil {
 		command.Stdout = os.Stdout
 	}
+
 	if err := command.Run(); err != nil {
 		var exitError *exec.ExitError
 		if errors.As(err, &exitError) {
 			return cli.Exit("", exitError.ExitCode())
 		}
+
 		return err
 	}
+
 	return nil
 }

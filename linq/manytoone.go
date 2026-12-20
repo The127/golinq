@@ -46,5 +46,6 @@ func referenceTarget(fieldType reflect.Type) (reflect.Type, bool) {
 	if !fieldType.Implements(referenceInterface) {
 		return nil, false
 	}
+
 	return reflect.Zero(fieldType).Interface().(reference).referenceTarget(), true
 }

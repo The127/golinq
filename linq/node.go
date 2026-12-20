@@ -33,6 +33,7 @@ type Param struct{ Index int }
 // how a database writes it.
 type Operator int
 
+// The operators.
 const (
 	OpEqual Operator = iota + 1
 	OpNotEqual
@@ -67,6 +68,7 @@ type Not struct{ Operand Node }
 // Function is one of the known functions of Go's strings package.
 type Function int
 
+// The functions.
 const (
 	FuncContains Function = iota + 1
 	FuncHasPrefix
@@ -95,10 +97,15 @@ type SubqueryKind int
 const (
 	// SubAny is true if the subquery has rows.
 	SubAny SubqueryKind = iota + 1
+	// SubCount is the number of rows.
 	SubCount
+	// SubSum is the sum of the selected values.
 	SubSum
+	// SubAvg is the average of the selected values.
 	SubAvg
+	// SubMin is the smallest selected value.
 	SubMin
+	// SubMax is the largest selected value.
 	SubMax
 	// SubIn is true if Value is one of the Selector values of the rows.
 	SubIn

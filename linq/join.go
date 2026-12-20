@@ -27,9 +27,10 @@ import (
 // A key is one value, or a struct literal with keyed fields for a composite key.
 // The inner query can only have Where, because its order and paging can't be
 // written correctly next to a join. Put them after the Join.
-func Join[T, U, K any](q Query[T], inner Query[U], outerKey func(T) K, innerKey func(U) K) Query[Pair[T, U]] {
+func Join[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
+
 	return Query[Pair[T, U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, U]](), inner.queryState, false, outer, innerBound)}
 }
 
@@ -38,9 +39,10 @@ func Join[T, U, K any](q Query[T], inner Query[U], outerKey func(T) K, innerKey 
 // and read a column that may be NULL with &p.Right.Total, which is a *int:
 //
 //	Select(func(p linq.Pair[User, *Order]) Row { return Row{Name: p.Left.Name, Total: &p.Right.Total} })
-func LeftJoin[T, U, K any](q Query[T], inner Query[U], outerKey func(T) K, innerKey func(U) K) Query[Pair[T, *U]] {
+func LeftJoin[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, *U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
+
 	return Query[Pair[T, *U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, *U]](), inner.queryState, true, outer, innerBound)}
 }
 
@@ -59,7 +61,9 @@ func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable 
 	case len(inner.orders) > 0 || inner.skip != nil || inner.take != nil:
 		spec.problem = "the inner query of a join can only have Where. Put OrderBy, Skip and Take after the join"
 	}
+
 	state.joins = append(slices.Clone(state.joins), spec)
 	state.entityType = shape
+
 	return state
 }

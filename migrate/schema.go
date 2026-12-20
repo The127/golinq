@@ -15,6 +15,7 @@ import (
 // Type is a column type that every dialect can map to SQL.
 type Type string
 
+// The column types.
 const (
 	Bool     Type = "bool"
 	SmallInt Type = "smallint"
@@ -79,6 +80,7 @@ type Snapshot struct {
 // write equal files.
 func (snapshot *Snapshot) Normalize() {
 	slices.SortFunc(snapshot.Tables, func(a, b Table) int { return compareNames(a.Name, b.Name) })
+
 	for tableIndex := range snapshot.Tables {
 		table := &snapshot.Tables[tableIndex]
 		slices.SortFunc(table.Indexes, func(a, b Index) int { return compareNames(a.Name, b.Name) })
@@ -93,6 +95,7 @@ func compareNames(a, b string) int {
 	case a > b:
 		return 1
 	}
+
 	return 0
 }
 
@@ -100,13 +103,16 @@ func compareNames(a, b string) int {
 func (snapshot Snapshot) Marshal() ([]byte, error) {
 	snapshot.Normalize()
 	encoded, err := json.MarshalIndent(snapshot, "", "  ")
+
 	return append(encoded, '\n'), err
 }
 
 // ParseSnapshot reads what Marshal wrote.
 func ParseSnapshot(encoded []byte) (Snapshot, error) {
 	var snapshot Snapshot
+
 	err := json.Unmarshal(encoded, &snapshot)
+
 	return snapshot, err
 }
 
@@ -116,6 +122,7 @@ func (snapshot Snapshot) table(name string) (Table, bool) {
 			return table, true
 		}
 	}
+
 	return Table{}, false
 }
 
@@ -125,5 +132,6 @@ func (table Table) column(name string) (Column, bool) {
 			return column, true
 		}
 	}
+
 	return Column{}, false
 }

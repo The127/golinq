@@ -15,7 +15,7 @@ type Dialect interface {
 	// and ADD COLUMN: the type, NULL or NOT NULL, the identity and the default.
 	ColumnDefinition(column Column) (string, error)
 	// AlterColumn changes a column from old to new.
-	AlterColumn(table string, old, new Column) ([]string, error)
+	AlterColumn(table string, oldColumn, newColumn Column) ([]string, error)
 	DropForeignKey(table, name string) string
 	DropIndex(table, name string) string
 	// TransactionalDDL tells whether the database can undo schema changes. If

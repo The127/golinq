@@ -36,6 +36,7 @@ func (predicate Predicate[T]) take() bound {
 	if err != nil {
 		panic(err)
 	}
+
 	return bound{body: body, args: args, rowType: reflect.TypeFor[T]()}
 }
 
@@ -48,10 +49,12 @@ func (predicate Predicate[T]) translation() (Node, []any, error) {
 	if predicate.body == nil {
 		return nil, nil, errors.New(notPrecompiled)
 	}
+
 	var args []any
 	if predicate.args != nil {
 		args = predicate.args()
 	}
+
 	return predicate.body, args, nil
 }
 

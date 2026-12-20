@@ -23,16 +23,16 @@ type Group[K, T any] struct {
 func (Group[K, T]) Count() int { panic(outsideLambda) }
 
 // Sum adds up the selected values of the rows.
-func (Group[K, T]) Sum[V Number](selector func(T) V) V { panic(outsideLambda) }
+func (Group[K, T]) Sum[V Number](_ func(T) V) V { panic(outsideLambda) }
 
 // Avg is the average of the selected values of the rows.
-func (Group[K, T]) Avg[V Number](selector func(T) V) float64 { panic(outsideLambda) }
+func (Group[K, T]) Avg[V Number](_ func(T) V) float64 { panic(outsideLambda) }
 
 // Min is the smallest selected value of the rows.
-func (Group[K, T]) Min[V any](selector func(T) V) V { panic(outsideLambda) }
+func (Group[K, T]) Min[V any](_ func(T) V) V { panic(outsideLambda) }
 
 // Max is the largest selected value of the rows.
-func (Group[K, T]) Max[V any](selector func(T) V) V { panic(outsideLambda) }
+func (Group[K, T]) Max[V any](_ func(T) V) V { panic(outsideLambda) }
 
 // Grouped is a query after GroupBy. Where filters the groups and Select reads them.
 type Grouped[K, T any] struct {
@@ -47,15 +47,17 @@ type Grouped[K, T any] struct {
 // Besides columns, a key can hold numbers, like o.Total % 40. They are written into
 // the SQL, because the database only treats the key in the column list and in
 // GROUP BY as one expression if they are not arguments.
-func (q Query[T]) GroupBy[K any](key func(T) K) Grouped[K, T] {
+func (q Query[T]) GroupBy[K any](_ func(T) K) Grouped[K, T] {
 	grouped := Grouped[K, T]{queryState: q.queryState}
 	if len(q.orders) > 0 || q.skip != nil || q.take != nil {
 		// The sort and the paging of rows before the grouping would be lost or
 		// applied to the groups, which means something else.
 		grouped.problem = "OrderBy, Skip and Take must come after GroupBy, where they sort and page the groups"
 	}
+
 	keyBody := q.nextLambda()
 	grouped.groupKey = &keyBody
+
 	return grouped
 }
 
@@ -68,9 +70,10 @@ func (g Grouped[K, T]) WithLambda(body Node, args func() []any) Grouped[K, T] {
 
 // Where keeps the groups that match. It becomes HAVING, so it can use the
 // aggregates of the group, like g.Count() > 1.
-func (g Grouped[K, T]) Where(condition func(Group[K, T]) bool) Grouped[K, T] {
+func (g Grouped[K, T]) Where(_ func(Group[K, T]) bool) Grouped[K, T] {
 	taken := g.nextLambda()
 	g.havings = append(slices.Clone(g.havings), taken)
+
 	return g
 }
 
@@ -81,16 +84,19 @@ func (g Grouped[K, T]) OrderBy(key func(Group[K, T]) any) Grouped[K, T] {
 	return g
 }
 
+// OrderByDescending sorts the groups from the highest to the lowest key.
 func (g Grouped[K, T]) OrderByDescending(key func(Group[K, T]) any) Grouped[K, T] {
 	g.orders = []order{{key: g.nextLambda(), descending: true}}
 	return g
 }
 
+// ThenBy sorts the groups that are equal so far by one more key.
 func (g Grouped[K, T]) ThenBy(key func(Group[K, T]) any) Grouped[K, T] {
 	g.orders = append(slices.Clone(g.orders), order{key: g.nextLambda()})
 	return g
 }
 
+// ThenByDescending sorts the groups that are equal so far by one more key, from the highest to the lowest.
 func (g Grouped[K, T]) ThenByDescending(key func(Group[K, T]) any) Grouped[K, T] {
 	g.orders = append(slices.Clone(g.orders), order{key: g.nextLambda(), descending: true})
 	return g
@@ -112,6 +118,7 @@ func (g Grouped[K, T]) Take(count int) Grouped[K, T] {
 func (g *Grouped[K, T]) nextLambda() bound {
 	taken := g.takeLambda()
 	taken.rowType = g.entityType
+
 	return taken
 }
 

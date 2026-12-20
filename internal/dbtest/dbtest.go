@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	gomysql "github.com/go-sql-driver/mysql"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
 )
 
 // Database is a connection string and the driver that reads it.
@@ -28,56 +28,72 @@ var Providers = []string{"postgres", "mysql"}
 // reach it. The test is skipped if the variable is not set.
 func Isolated(t *testing.T, provider, name string) Database {
 	t.Helper()
+
 	switch provider {
 	case "postgres":
 		original := os.Getenv("GOLINQ_PG")
 		if original == "" {
 			t.Skip("set GOLINQ_PG to run this test against postgres")
 		}
+
 		execute(t, "pgx", original, "DROP SCHEMA IF EXISTS "+name+" CASCADE", "CREATE SCHEMA "+name)
+
 		address, err := url.Parse(original)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		query := address.Query()
 		query.Set("search_path", name)
 		address.RawQuery = query.Encode()
+
 		return Database{provider, "pgx", address.String()}
 	case "mysql":
 		original := os.Getenv("GOLINQ_MYSQL")
 		if original == "" {
 			t.Skip("set GOLINQ_MYSQL to run this test against mysql")
 		}
+
 		execute(t, "mysql", original, "DROP DATABASE IF EXISTS "+name, "CREATE DATABASE "+name)
+
 		config, err := gomysql.ParseDSN(original)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		config.DBName = name
+
 		return Database{provider, "mysql", config.FormatDSN()}
 	}
+
 	t.Fatalf("the provider %q is not known", provider)
+
 	return Database{}
 }
 
 // Open connects and closes the connection when the test ends.
 func (database Database) Open(t *testing.T) *sql.DB {
 	t.Helper()
+
 	conn, err := sql.Open(database.Driver, database.Connection)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close() })
+
+	t.Cleanup(func() { _ = conn.Close() })
+
 	return conn
 }
 
 func execute(t *testing.T, driver, connection string, statements ...string) {
 	t.Helper()
+
 	conn, err := sql.Open(driver, connection)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+
 	for _, statement := range statements {
 		if _, err := conn.Exec(statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)

@@ -42,22 +42,26 @@ func collectionTarget(fieldType reflect.Type) (reflect.Type, bool) {
 	if !fieldType.Implements(collectionInterface) {
 		return nil, false
 	}
+
 	return reflect.Zero(fieldType).Interface().(collection).collectionTarget(), true
 }
 
 // Where keeps the rows that match. It takes a function or a Predicate.
-func (many OneToMany[T]) Where[P ~func(T) bool | Predicate[T]](condition P) OneToMany[T] {
+func (many OneToMany[T]) Where[P ~func(T) bool | Predicate[T]](_ P) OneToMany[T] {
 	panic(outsideLambda)
 }
 
 // Any is true if there is at least one row.
 func (OneToMany[T]) Any() bool { panic(outsideLambda) }
 
+// Count is the number of related rows. It only works inside a query function.
 func (OneToMany[T]) Count() int { panic(outsideLambda) }
 
 // Sum adds up the selected values. Over no rows the result is NULL, so a comparison with it is false.
-func (OneToMany[T]) Sum[V Number](selector func(T) V) V { panic(outsideLambda) }
+func (OneToMany[T]) Sum[V Number](_ func(T) V) V { panic(outsideLambda) }
 
-func (OneToMany[T]) Min[V any](selector func(T) V) V { panic(outsideLambda) }
+// Min is the smallest selected value. It only works inside a query function.
+func (OneToMany[T]) Min[V any](_ func(T) V) V { panic(outsideLambda) }
 
-func (OneToMany[T]) Max[V any](selector func(T) V) V { panic(outsideLambda) }
+// Max is the largest selected value. It only works inside a query function.
+func (OneToMany[T]) Max[V any](_ func(T) V) V { panic(outsideLambda) }

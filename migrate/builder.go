@@ -27,60 +27,72 @@ func (builder *Builder) CreateTable(name string, define func(*TableBuilder)) {
 	builder.add(operation)
 }
 
+// DropTable drops a table.
 func (builder *Builder) DropTable(name string) { builder.add(&DropTable{Name: name}) }
 
+// RenameTable renames a table.
 func (builder *Builder) RenameTable(from, to string) { builder.add(&RenameTable{From: from, To: to}) }
 
 // AddColumn adds a column. A column that is NOT NULL needs Default if the table has rows.
 func (builder *Builder) AddColumn(table, name string, columnType Type) *ColumnBuilder {
 	operation := &AddColumn{Table: table, Column: Column{Name: name, Type: columnType}}
 	builder.add(operation)
+
 	return &ColumnBuilder{column: &operation.Column}
 }
 
+// DropColumn drops a column.
 func (builder *Builder) DropColumn(table, name string) {
 	builder.add(&DropColumn{Table: table, Name: name})
 }
 
+// RenameColumn renames a column.
 func (builder *Builder) RenameColumn(table, from, to string) {
 	builder.add(&RenameColumn{Table: table, From: from, To: to})
 }
 
 // AlterColumn changes a column. Say what it was too, so the other direction of the migration can undo it.
-func (builder *Builder) AlterColumn(table string, old, new Column) {
-	builder.add(&AlterColumn{Table: table, Old: old, New: new})
+func (builder *Builder) AlterColumn(table string, oldColumn, newColumn Column) {
+	builder.add(&AlterColumn{Table: table, Old: oldColumn, New: newColumn})
 }
 
+// CreateIndex creates an index on the columns of a table.
 func (builder *Builder) CreateIndex(name, table string, columns ...string) *IndexBuilder {
 	operation := &CreateIndex{Table: table, Index: Index{Name: name, Columns: columns}}
 	builder.add(operation)
+
 	return &IndexBuilder{index: &operation.Index}
 }
 
+// DropIndex drops an index.
 func (builder *Builder) DropIndex(name, table string) {
 	builder.add(&DropIndex{Table: table, Name: name})
 }
 
+// AddForeignKey adds a foreign key to a table.
 func (builder *Builder) AddForeignKey(name, table string, columns []string, refTable string, refColumns []string) {
 	builder.add(&AddForeignKey{Table: table, ForeignKey: ForeignKey{Name: name, Columns: columns, RefTable: refTable, RefColumns: refColumns}})
 }
 
+// DropForeignKey drops a foreign key.
 func (builder *Builder) DropForeignKey(name, table string) {
 	builder.add(&DropForeignKey{Table: table, Name: name})
 }
 
 // Sql runs a statement as it is. It is for what the builder can't say, like
 // moving data. It only works on the databases that understand the statement.
-func (builder *Builder) Sql(statement string) { builder.add(&Sql{Statement: statement}) }
+func (builder *Builder) Sql(statement string) { builder.add(&Sql{Statement: statement}) } //nolint:revive // the migrations the tests and the generated code write call it Sql
 
 // TableBuilder describes the columns of a new table.
 type TableBuilder struct{ operation *CreateTable }
 
+// Column adds a column to the table.
 func (table *TableBuilder) Column(name string, columnType Type) *ColumnBuilder {
 	table.operation.Columns = append(table.operation.Columns, Column{Name: name, Type: columnType})
 	return &ColumnBuilder{column: &table.operation.Columns[len(table.operation.Columns)-1], table: table}
 }
 
+// PrimaryKey sets the columns of the primary key.
 func (table *TableBuilder) PrimaryKey(columns ...string) { table.operation.PrimaryKey = columns }
 
 // ColumnBuilder refines one column.
@@ -99,6 +111,7 @@ func (builder *ColumnBuilder) current() *Column {
 			}
 		}
 	}
+
 	return builder.column
 }
 
@@ -114,6 +127,7 @@ func (builder *ColumnBuilder) Identity() *ColumnBuilder {
 	return builder
 }
 
+// MaxLength limits the length of a string column.
 func (builder *ColumnBuilder) MaxLength(length int) *ColumnBuilder {
 	builder.current().MaxLength = length
 	return builder
@@ -134,6 +148,7 @@ func (builder *ColumnBuilder) Default(expression string) *ColumnBuilder {
 // IndexBuilder refines an index.
 type IndexBuilder struct{ index *Index }
 
+// Unique makes the database refuse two rows with the same values in the index.
 func (builder *IndexBuilder) Unique() *IndexBuilder {
 	builder.index.Unique = true
 	return builder

@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golinq/migrate"
 	"hash/fnv"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
-
-	"golinq/migrate"
 )
 
 // Snapshot describes the schema of the model: the entities that were added
@@ -22,29 +21,37 @@ func (db *DB) Snapshot() (migrate.Snapshot, error) {
 	roots := slices.Clone(mapping.registered)
 	mapping.mu.Unlock()
 
-	var entityTypes []reflect.Type
-	var collect func(reflect.Type) error
+	var (
+		entityTypes []reflect.Type
+		collect     func(reflect.Type) error
+	)
+
 	collect = func(entityType reflect.Type) error {
 		if slices.Contains(entityTypes, entityType) {
 			return nil
 		}
+
 		if err := mapping.validate(entityType); err != nil {
 			return err
 		}
+
 		entityTypes = append(entityTypes, entityType)
 		for index := range entityType.NumField() {
 			field := entityType.Field(index)
 			if !field.IsExported() || !fieldIsNavigation(field.Type) {
 				continue
 			}
+
 			target, err := mapping.navigationTarget(entityType, field.Name)
 			if err != nil {
 				return err
 			}
+
 			if err := collect(target); err != nil {
 				return err
 			}
 		}
+
 		return nil
 	}
 	for _, root := range roots {
@@ -54,49 +61,63 @@ func (db *DB) Snapshot() (migrate.Snapshot, error) {
 	}
 
 	var snapshot migrate.Snapshot
+
 	tableOwners := map[string]reflect.Type{}
+
 	for _, entityType := range entityTypes {
 		entity := mapping.forType(entityType)
 		if other, taken := tableOwners[entity.Table]; taken {
 			return migrate.Snapshot{}, fmt.Errorf("linq: %s and %s both map to the table %s. Add only one of them to the model", other.Name(), entityType.Name(), entity.Table)
 		}
+
 		tableOwners[entity.Table] = entityType
+
 		table, err := mapping.tableOf(entityType)
 		if err != nil {
 			return migrate.Snapshot{}, err
 		}
+
 		snapshot.Tables = append(snapshot.Tables, table)
 	}
+
 	if err := mapping.addForeignKeys(&snapshot, entityTypes); err != nil {
 		return migrate.Snapshot{}, err
 	}
+
 	snapshot.Normalize()
+
 	return snapshot, nil
 }
 
 // tableOf describes the columns, the key and the indexes of one entity.
 func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) {
 	entity := mapping.forType(entityType)
+
 	table := migrate.Table{Name: entity.Table}
 	for _, field := range entity.Fields {
 		column, err := columnOf(entityType.Field(field.Index), field)
 		if err != nil {
 			return table, fmt.Errorf("linq: %s.%s: %w", entityType.Name(), field.Name, err)
 		}
+
 		if field.Name == entity.Key {
 			column.Nullable = false
 			column.Identity = !field.NoIdentity && isIntegerType(column.Type)
 			table.PrimaryKey = []string{field.Column}
 		}
+
 		table.Columns = append(table.Columns, column)
 	}
+
 	for _, index := range entity.Indexes {
 		columns := make([]string, len(index.Fields))
 		for position, name := range index.Fields {
 			columns[position], _ = entity.column(name)
 		}
+
 		table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", entity.Table, columns), Columns: columns, Unique: index.Unique})
 	}
+
 	return table, nil
 }
 
@@ -108,15 +129,18 @@ var (
 // columnOf chooses the logical type of a column from the Go type of its field.
 func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error) {
 	column := migrate.Column{Name: mapped.Column, MaxLength: mapped.MaxLength, SQLType: mapped.SQLType}
+
 	fieldType := field.Type
 	if fieldType.Kind() == reflect.Pointer {
 		column.Nullable = true
 		fieldType = fieldType.Elem()
 	}
+
 	if inner, isNull := nullableValue(fieldType); isNull {
 		column.Nullable = true
 		fieldType = inner
 	}
+
 	columnType, known := logicalType(fieldType)
 	switch {
 	case known:
@@ -127,9 +151,11 @@ func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error
 	default:
 		return column, fmt.Errorf("the SQL type for %s can't be chosen. Name it with the tag `coltype:\"...\"` or HasColumnType", field.Type)
 	}
+
 	if column.MaxLength > 0 && column.Type != migrate.String {
 		return column, fmt.Errorf("a maximum length only fits a string column, not %s", field.Type)
 	}
+
 	return column, nil
 }
 
@@ -138,14 +164,17 @@ func nullableValue(fieldType reflect.Type) (reflect.Type, bool) {
 	if fieldType.Kind() != reflect.Struct || !reflect.PointerTo(fieldType).Implements(scannerType) {
 		return nil, false
 	}
+
 	if _, hasValid := fieldType.FieldByName("Valid"); !hasValid || fieldType.NumField() != 2 {
 		return nil, false
 	}
+
 	for index := range fieldType.NumField() {
 		if field := fieldType.Field(index); field.Name != "Valid" {
 			return field.Type, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -156,6 +185,7 @@ func logicalType(fieldType reflect.Type) (migrate.Type, bool) {
 	case fieldType == bytesType || (fieldType.Kind() == reflect.Slice && fieldType.Elem().Kind() == reflect.Uint8):
 		return migrate.Bytes, true
 	}
+
 	switch fieldType.Kind() {
 	case reflect.Bool:
 		return migrate.Bool, true
@@ -172,6 +202,7 @@ func logicalType(fieldType reflect.Type) (migrate.Type, bool) {
 	case reflect.String:
 		return migrate.String, true
 	}
+
 	return "", false
 }
 
@@ -185,41 +216,51 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 	tableIndex := func(name string) int {
 		return slices.IndexFunc(snapshot.Tables, func(table migrate.Table) bool { return table.Name == name })
 	}
+
 	for _, ownerType := range entityTypes {
 		for index := range ownerType.NumField() {
 			field := ownerType.Field(index)
 			if !field.IsExported() || !fieldIsNavigation(field.Type) {
 				continue
 			}
+
 			target, err := mapping.navigationTarget(ownerType, field.Name)
 			if err != nil {
 				return err
 			}
+
 			foreignColumn, err := mapping.foreignKeyColumn(ownerType, field.Name)
 			if err != nil {
 				return fmt.Errorf("linq: %w", err)
 			}
+
 			// A ManyToOne holds the foreign key itself, a OneToMany finds it on the other struct.
 			holderType, principalType := ownerType, target
 			if _, isMany := collectionTarget(field.Type); isMany {
 				holderType, principalType = target, ownerType
 			}
+
 			holder, principal := mapping.forType(holderType), mapping.forType(principalType)
+
 			principalColumn, err := principal.keyColumn(principalType.Name())
 			if err != nil {
 				return fmt.Errorf("linq: %w", err)
 			}
+
 			key := migrate.ForeignKey{
 				Name:       constraintName("fk", holder.Table, []string{foreignColumn, principal.Table}),
 				Columns:    []string{foreignColumn},
 				RefTable:   principal.Table,
 				RefColumns: []string{principalColumn},
 			}
+
 			table := &snapshot.Tables[tableIndex(holder.Table)]
 			if slices.ContainsFunc(table.ForeignKeys, func(other migrate.ForeignKey) bool { return other.Name == key.Name }) {
 				continue
 			}
+
 			table.ForeignKeys = append(table.ForeignKeys, key)
+
 			covered := slices.Equal(table.PrimaryKey, key.Columns) || slices.ContainsFunc(table.Indexes, func(other migrate.Index) bool {
 				return len(other.Columns) > 0 && other.Columns[0] == foreignColumn
 			})
@@ -228,6 +269,7 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -238,8 +280,10 @@ func constraintName(prefix, table string, columns []string) string {
 	if len(name) <= 60 {
 		return name
 	}
+
 	hash := fnv.New32a()
-	hash.Write([]byte(name))
+	_, _ = hash.Write([]byte(name))
+
 	return fmt.Sprintf("%s_%08x", name[:51], hash.Sum32())
 }
 
@@ -252,5 +296,6 @@ func (db *DB) Migrate(ctx context.Context) error {
 	if !canMigrate || db.conn == nil {
 		return errors.New("linq: Migrate needs a connection and a dialect that implements migrate.Dialect")
 	}
+
 	return migrate.NewMigrator(db.conn, dialect, migrate.Registered()).Update(ctx, "")
 }

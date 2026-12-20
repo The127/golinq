@@ -3,19 +3,21 @@ package mysql
 
 import (
 	"fmt"
-	"strings"
-
 	"golinq/linq"
+	"strings"
 )
 
+// Dialect writes the SQL of MySQL.
 type Dialect struct{}
 
 var _ linq.Dialect = Dialect{}
 
+// QuoteIdentifier wraps name in backticks and doubles the backticks inside it.
 func (Dialect) QuoteIdentifier(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
+// Placeholder is a question mark, whatever the position of the argument.
 func (Dialect) Placeholder(int) string { return "?" }
 
 // IntegerDivide uses DIV, because "/" gives a decimal in MySQL.
@@ -30,13 +32,16 @@ func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {
 		return ""
 	}
+
 	limit := "18446744073709551615"
 	if take != nil {
 		limit = fmt.Sprint(*take)
 	}
+
 	clause := " LIMIT " + limit
 	if skip != nil {
 		clause += fmt.Sprintf(" OFFSET %d", *skip)
 	}
+
 	return clause
 }
