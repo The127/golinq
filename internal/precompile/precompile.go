@@ -93,7 +93,7 @@ func Overlay(directory, workDirectory string) (string, error) {
 			// The copy keeps the file name, because the cover tool names the
 			// file in the coverage profile after it.
 			copyDirectory := filepath.Join(workDirectory, strconv.Itoa(len(replacements)))
-			if err := os.Mkdir(copyDirectory, 0o700); err != nil {
+			if err := os.MkdirAll(copyDirectory, 0o700); err != nil {
 				return "", err
 			}
 
