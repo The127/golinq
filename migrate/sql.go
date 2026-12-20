@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -51,6 +52,10 @@ func statementsOf(dialect Dialect, operation Operation) ([]string, error) {
 
 		return []string{"ALTER TABLE " + quote(operation.Table) + " ADD CONSTRAINT " + quote(key.Name) + " FOREIGN KEY (" + quoteAll(dialect, key.Columns) +
 			") REFERENCES " + quote(key.RefTable) + " (" + quoteAll(dialect, key.RefColumns) + ")"}, nil
+	case *AddCheck:
+		return []string{"ALTER TABLE " + quote(operation.Table) + " ADD CONSTRAINT " + quote(operation.Check.Name) + " CHECK (" + expandColumns(dialect, operation.Check.Expression) + ")"}, nil
+	case *DropCheck:
+		return []string{dialect.DropCheck(operation.Table, operation.Name)}, nil
 	case *DropForeignKey:
 		return []string{dialect.DropForeignKey(operation.Table, operation.Name)}, nil
 	case *Sql:
@@ -95,4 +100,14 @@ func quoteAll(dialect Dialect, names []string) string {
 	}
 
 	return strings.Join(quoted, ", ")
+}
+
+// columnMarker finds the {{column}} in the expression of a check.
+var columnMarker = regexp.MustCompile(`\{\{([^{}]+)\}\}`)
+
+// expandColumns puts the quotes of the dialect around each {{column}}.
+func expandColumns(dialect Dialect, expression string) string {
+	return columnMarker.ReplaceAllStringFunc(expression, func(marker string) string {
+		return dialect.QuoteIdentifier(marker[2 : len(marker)-2])
+	})
 }

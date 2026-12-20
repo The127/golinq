@@ -197,3 +197,54 @@ func TestTranslateErrorKeepsAnErrorThatItDoesNotKnow(t *testing.T) {
 		}
 	})
 }
+
+type ticket struct {
+	ID    int
+	Price int
+}
+
+var errNegativePrice = errors.New("the price is negative")
+
+type ticketConfiguration struct{}
+
+func (ticketConfiguration) Configure(builder *linq.EntityBuilder[ticket]) {
+	builder.HasCheckConstraint("ck_tickets_price", func(t ticket) bool { return t.Price >= 0 }).WithError(errNegativePrice)
+}
+
+func TestSaveChangesReturnsTheErrorOfACheck(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		if err := db.Apply(ticketConfiguration{}); err != nil {
+			t.Fatal(err)
+		}
+
+		session := db.NewSession()
+		_ = session.Add(&ticket{Price: -5})
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		var database *linq.DatabaseError
+
+		if !errors.Is(err, errNegativePrice) || !errors.Is(err, linq.ErrCheckViolation) || !errors.As(err, &database) || database.Constraint != "ck_tickets_price" {
+			t.Errorf("got %v, want the error of the check", err)
+		}
+	})
+}
+
+func TestWithoutAChosenErrorACheckViolationIsADatabaseError(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		_ = session.Add(&ticket{Price: -5})
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrCheckViolation) || errors.Is(err, errNegativePrice) {
+			t.Errorf("got %v, want a check violation", err)
+		}
+	})
+}

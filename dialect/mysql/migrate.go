@@ -92,6 +92,11 @@ func (dialect Dialect) AlterColumn(table string, _, newColumn migrate.Column) ([
 	return []string{"ALTER TABLE " + dialect.QuoteIdentifier(table) + " MODIFY COLUMN " + dialect.QuoteIdentifier(newColumn.Name) + " " + definition}, nil
 }
 
+// DropCheck writes the statement that drops a CHECK constraint. MySQL has had them since 8.0.16.
+func (dialect Dialect) DropCheck(table, name string) string {
+	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP CHECK " + dialect.QuoteIdentifier(name)
+}
+
 // DropForeignKey writes the statement that drops a foreign key.
 func (dialect Dialect) DropForeignKey(table, name string) string {
 	return "ALTER TABLE " + dialect.QuoteIdentifier(table) + " DROP FOREIGN KEY " + dialect.QuoteIdentifier(name)

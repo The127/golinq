@@ -48,7 +48,7 @@ func Diff(oldSnapshot, newSnapshot Snapshot) (operations []Operation, warnings [
 
 // diffSteps collects the operations of a diff by kind, because the kinds run in a fixed order.
 type diffSteps struct {
-	dropForeignKeys, dropIndexes, dropTables, createTables, changeColumns, createIndexes, addForeignKeys []Operation
+	dropForeignKeys, dropIndexes, dropChecks, dropTables, createTables, changeColumns, createIndexes, addChecks, addForeignKeys []Operation
 
 	warnings []string
 }
@@ -58,7 +58,7 @@ type diffSteps struct {
 func (steps *diffSteps) inOrder() []Operation {
 	var operations []Operation
 
-	for _, step := range [][]Operation{steps.dropForeignKeys, steps.dropIndexes, steps.dropTables, steps.createTables, steps.changeColumns, steps.createIndexes, steps.addForeignKeys} {
+	for _, step := range [][]Operation{steps.dropForeignKeys, steps.dropIndexes, steps.dropChecks, steps.dropTables, steps.createTables, steps.changeColumns, steps.createIndexes, steps.addChecks, steps.addForeignKeys} {
 		operations = append(operations, step...)
 	}
 
@@ -79,6 +79,10 @@ func (steps *diffSteps) createTable(table Table) {
 
 	for _, index := range table.Indexes {
 		steps.createIndexes = append(steps.createIndexes, &CreateIndex{Table: table.Name, Index: index})
+	}
+
+	for _, check := range table.Checks {
+		steps.addChecks = append(steps.addChecks, &AddCheck{Table: table.Name, Check: check})
 	}
 
 	for _, foreignKey := range table.ForeignKeys {
@@ -102,6 +106,12 @@ func (steps *diffSteps) changeTable(oldTable, newTable Table) error {
 		}
 	}
 
+	for _, oldCheck := range oldTable.Checks {
+		if newCheck, found := checkNamed(newTable, oldCheck.Name); !found || newCheck != oldCheck {
+			steps.dropChecks = append(steps.dropChecks, &DropCheck{Table: oldTable.Name, Name: oldCheck.Name})
+		}
+	}
+
 	for _, oldIndex := range oldTable.Indexes {
 		if newIndex, found := indexNamed(newTable, oldIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
 			steps.dropIndexes = append(steps.dropIndexes, &DropIndex{Table: oldTable.Name, Name: oldIndex.Name})
@@ -115,6 +125,12 @@ func (steps *diffSteps) changeTable(oldTable, newTable Table) error {
 	for _, newIndex := range newTable.Indexes {
 		if oldIndex, found := indexNamed(oldTable, newIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
 			steps.createIndexes = append(steps.createIndexes, &CreateIndex{Table: newTable.Name, Index: newIndex})
+		}
+	}
+
+	for _, newCheck := range newTable.Checks {
+		if oldCheck, found := checkNamed(oldTable, newCheck.Name); !found || oldCheck != newCheck {
+			steps.addChecks = append(steps.addChecks, &AddCheck{Table: newTable.Name, Check: newCheck})
 		}
 	}
 
@@ -186,6 +202,16 @@ func foreignKeyNamed(table Table, name string) (ForeignKey, bool) {
 	}
 
 	return ForeignKey{}, false
+}
+
+func checkNamed(table Table, name string) (Check, bool) {
+	for _, check := range table.Checks {
+		if check.Name == name {
+			return check, true
+		}
+	}
+
+	return Check{}, false
 }
 
 func indexNamed(table Table, name string) (Index, bool) {
