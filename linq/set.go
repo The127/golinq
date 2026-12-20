@@ -2,6 +2,7 @@ package linq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -12,8 +13,8 @@ import (
 // the Session tracks a row already, the Set returns the pointer it has and
 // doesn't touch the changes you made to it. Get a Set from Session.Source.
 //
-// T needs a key. Call AsNoTracking to get a Query that tracks nothing, which
-// you need for Select, aggregates and Include.
+// T needs a key. Select, the aggregates and GroupBy read values, not entities,
+// so they track nothing. Call AsNoTracking for Join, which takes a Query.
 type Set[T any] struct {
 	session *Session
 	query   Query[T]
@@ -81,6 +82,73 @@ func (set Set[T]) Take(count int) Set[T] {
 	return set
 }
 
+// Include loads a navigation property of the rows. See Query.Include. The
+// related rows are copies, and the Session doesn't track them. The rows of the
+// Set are tracked, also if the Session had them already: they get the related rows.
+func (set Set[T]) Include(_ func(T) any) Set[T] {
+	set.query.includes = append(slices.Clone(set.query.includes), includeStep{lambda: set.query.nextLambda()})
+	return set
+}
+
+// ThenInclude loads a navigation property of the rows that the Include or
+// ThenInclude before it loaded. See Query.ThenInclude.
+func (set Set[T]) ThenInclude[P any](_ func(P) any) Set[T] {
+	lambda := set.query.takeLambda()
+	lambda.rowType = reflect.TypeFor[P]()
+	set.query.includes = append(slices.Clone(set.query.includes), includeStep{lambda: lambda, deeper: true})
+
+	return set
+}
+
+// CountRows runs SELECT COUNT(*) and ignores ordering and paging.
+func (set Set[T]) CountRows(ctx context.Context) (int, error) { return set.query.CountRows(ctx) }
+
+// Exists reports whether the query has at least one row.
+func (set Set[T]) Exists(ctx context.Context) (bool, error) { return set.query.Exists(ctx) }
+
+// SumOf adds up the selected values. See Query.SumOf.
+func (set Set[T]) SumOf[V Number](ctx context.Context, _ func(T) V) (V, error) {
+	total, err := aggregate[T, V](ctx, set.query, "SUM", set.query.nextLambda())
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
+
+	return total, err
+}
+
+// AvgOf returns the average of the selected values. See Query.AvgOf.
+func (set Set[T]) AvgOf[V Number](ctx context.Context, _ func(T) V) (float64, error) {
+	return aggregate[T, float64](ctx, set.query, "AVG", set.query.nextLambda())
+}
+
+// MinOf returns the smallest selected value. See Query.MinOf.
+func (set Set[T]) MinOf[V any](ctx context.Context, _ func(T) V) (V, error) {
+	return aggregate[T, V](ctx, set.query, "MIN", set.query.nextLambda())
+}
+
+// MaxOf returns the largest selected value. See Query.MaxOf.
+func (set Set[T]) MaxOf[V any](ctx context.Context, _ func(T) V) (V, error) {
+	return aggregate[T, V](ctx, set.query, "MAX", set.query.nextLambda())
+}
+
+// Select maps each row to R. The result is read only, so nothing is tracked. See Query.Select.
+func (set Set[T]) Select[R any](_ func(T) R) Projected[R] {
+	return Projected[R]{queryState: set.query.queryState, projection: set.query.nextLambda()}
+}
+
+// GroupBy puts the rows that have the same key in a group. See Query.GroupBy.
+func (set Set[T]) GroupBy[K any](_ func(T) K) Grouped[K, T] {
+	grouped := Grouped[K, T]{queryState: set.query.queryState}
+	if len(set.query.orders) > 0 || set.query.skip != nil || set.query.take != nil {
+		grouped.problem = "OrderBy, Skip and Take must come after GroupBy, where they sort and page the groups"
+	}
+
+	keyBody := set.query.nextLambda()
+	grouped.groupKey = &keyBody
+
+	return grouped
+}
+
 // AsNoTracking returns the query without tracking. Its rows are copies, which
 // is what you want for a read-only endpoint.
 func (set Set[T]) AsNoTracking() Query[T] {
@@ -104,9 +172,21 @@ func (set Set[T]) ToList(ctx context.Context) ([]*T, error) {
 		return nil, err
 	}
 
+	loads, err := set.query.planIncludes()
+	if err != nil {
+		return nil, err
+	}
+
 	tracked := make([]*T, len(rows))
 	for index := range rows {
 		tracked[index], _ = set.session.trackRead(facts, reflect.ValueOf(&rows[index])).pointer.Interface().(*T)
+
+		// A row that the Session tracked already keeps its values, but it gets what Include loaded.
+		if tracked[index] != &rows[index] {
+			for _, load := range loads {
+				reflect.ValueOf(tracked[index]).Elem().FieldByName(load.field.Name).Set(reflect.ValueOf(rows[index]).FieldByName(load.field.Name))
+			}
+		}
 	}
 
 	return tracked, nil
