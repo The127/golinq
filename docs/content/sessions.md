@@ -1,0 +1,111 @@
+# Change tracking
+
+A query reads rows. To change a row, you write an `UPDATE` by hand, and if two people change the same row at the same time, the second write silently undoes the first.
+
+A `Session` does both for you. It remembers the entities it read, notices what you change in them and writes the changes in one transaction. If someone else changed a row in the meantime, it refuses to write and tells you.
+
+```go
+session := db.NewSession()
+
+accounts, err := session.Load(ctx, db.Source[Account]().
+	Where(func(a Account) bool { return a.Owner == "ann" }))
+if err != nil {
+	return err
+}
+
+accounts[0].Balance -= 10
+
+err = session.SaveChanges(ctx)
+```
+
+`SaveChanges` runs `UPDATE accounts SET balance = $1, version = $2 WHERE id = $3 AND version = $4`. It only writes the column you changed.
+
+## Reading
+
+`session.Load(ctx, query)` runs a query of entities and returns pointers, `[]*Account`. Change an entity through its pointer, and the session sees it.
+
+A session returns the same pointer for the same row. If two queries both read the account with the ID 1, you get one `*Account`, so a change made through one is visible in the other. If the session has the row already, `Load` returns the pointer you have and doesn't overwrite the changes you made to it.
+
+`ToList` doesn't track anything. It returns copies, which is what you want for a read-only endpoint. Use it when you don't plan to save.
+
+`Load` needs an entity that has a key. It doesn't work after `Select`, because the rows are not entities then. The related rows that `Include` loads, like `user.Orders.Rows`, are not tracked. Load them with a query of their own through the session if you want to change them.
+
+## Adding, attaching and removing
+
+```go
+created := &Account{Owner: "cid", Balance: 7}
+err := session.Add(created)
+// SaveChanges inserts it, then sets created.ID and created.Version.
+
+err = session.Remove(accounts[0])
+// SaveChanges deletes the row.
+
+known := &Account{ID: 1, Owner: "ann", Balance: 100, Version: 1}
+err = session.Attach(known)
+// The session counts it as unchanged. Only what you change afterwards is written.
+```
+
+`Attach` is for an entity that the session didn't read, like one from a cache. Its key, and its version if it has one, have to be the ones of the row. `Remove` attaches an entity that the session doesn't track yet. If you remove an entity that you added and didn't save, the session forgets it.
+
+`SaveChanges` inserts in the order you called `Add`, then updates, then deletes. So add the parents before the children that refer to them. If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
+
+## Optimistic concurrency
+
+Mark an integer field as the version of the row:
+
+```go
+type Account struct {
+	ID      int
+	Owner   string
+	Balance int
+	Version int `db:",version"`
+}
+```
+
+In a configuration type, write `builder.Property(func(a Account) any { return a.Version }).IsVersion()`.
+
+golinq sets the version to 1 on insert and adds 1 on every update. Every update and delete only matches the row if the version is still the one the session read. If someone else wrote the row first, no row matches. `SaveChanges` rolls everything back and returns an error:
+
+```go
+err := session.SaveChanges(ctx)
+if errors.Is(err, linq.ErrConcurrencyConflict) {
+	var conflict *linq.ConcurrencyError
+	errors.As(err, &conflict)
+	// conflict.Entity is "Account" and conflict.Key is the ID of the row.
+}
+```
+
+The entities in memory stay as they were, so you can start over with a new session: load the row again, apply your change and save:
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	session := db.NewSession()
+
+	accounts, err := session.Load(ctx, db.Source[Account]().Where(func(a Account) bool { return a.ID == id }))
+	if err != nil {
+		return err
+	}
+
+	accounts[0].Balance -= amount
+
+	err = session.SaveChanges(ctx)
+	if !errors.Is(err, linq.ErrConcurrencyConflict) {
+		return err
+	}
+}
+```
+
+The version is an ordinary `NOT NULL` integer column, so [migrations](migrations.md) create it. A struct can have one version field, and it can't be the key.
+
+### Without a version
+
+An entity without a version still fails with a conflict if its row is gone. It doesn't notice that someone changed the row, so the last write wins.
+
+On MySQL, an update that writes the values that the row has matches no row, and counts as a conflict. This only happens to an entity without a version. Set `clientFoundRows=true` in the connection string to make MySQL count the matched rows.
+
+## What a session doesn't do
+
+- It doesn't track keyless entities, or entities with a composite key. golinq has no composite keys in the mapping yet.
+- It doesn't order inserts by the navigation properties, and it doesn't fill a foreign key from a navigation property. Set the foreign key yourself, after the parent has its key.
+- It can't change a key. If the key of a tracked entity changes, `SaveChanges` returns an error. Remove the entity and add a new one.
+- It isn't safe for concurrent use. Make one session for each unit of work, like a request.

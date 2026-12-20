@@ -62,3 +62,4 @@ ages, err := db.Source[User]().
 - [Grouping](grouping.md) with `GroupBy`
 - [Subqueries](subqueries.md) inside a lambda
 - [Navigation properties](../navigation.md) and [loading related rows](../include.md)
+- [Change tracking](../sessions.md), to update and delete rows

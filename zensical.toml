@@ -17,6 +17,7 @@ nav = [
   { "Mapping" = "mapping.md" },
   { "Navigation properties" = "navigation.md" },
   { "Loading related rows" = "include.md" },
+  { "Change tracking" = "sessions.md" },
   { "Migrations" = "migrations.md" },
   { "Databases" = "databases.md" },
   { "CLI reference" = "cli.md" },

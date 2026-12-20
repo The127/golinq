@@ -28,5 +28,6 @@ Go 1.27 or newer, because queries use generic methods like `db.Source[User]()` a
 - To run your first query, follow [getting started](getting-started.md).
 - To see what a query can do, read [queries](queries/index.md).
 - To map your structs to tables, read [mapping](mapping.md).
+- To change rows, read [change tracking](sessions.md).
 - To change a schema, read [migrations](migrations.md).
 - To see what doesn't work yet, read the [limits](limits.md).
