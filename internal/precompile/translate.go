@@ -516,16 +516,9 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		fmt.Sprintf("Source: %d", source),
 	}
 	if navigation != nil {
-		// The renderer finds the key and the foreign key in the mapping, which
-		// can be configured in code that runs later.
-		owner, path, err := t.rowPath(navigation.field.X)
+		via, err := t.navigationVia(navigation)
 		if err != nil {
 			return "", err
-		}
-
-		via := fmt.Sprintf("%s.Field{Source: %d, Name: %q}", t.qualifier, owner, navigation.field.Sel.Name)
-		if len(path) > 0 {
-			via = fmt.Sprintf("%s.Field{Source: %d, Path: %s, Name: %q}", t.qualifier, owner, t.pathSource(path), navigation.field.Sel.Name)
 		}
 
 		parts = append(parts, "Via: "+via)
@@ -540,19 +533,13 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		parts = append(parts, "Value: "+translated)
 	}
 
-	var wheres []string
-
-	for _, predicate := range predicates {
-		translated, err := t.subqueryCondition(predicate, source)
+	if len(predicates) > 0 {
+		wheres, err := t.subqueryWheres(predicates, source)
 		if err != nil {
 			return "", err
 		}
 
-		wheres = append(wheres, translated)
-	}
-
-	if len(wheres) > 0 {
-		parts = append(parts, fmt.Sprintf("Wheres: []%s.Node{%s}", t.qualifier, strings.Join(wheres, ", ")))
+		parts = append(parts, wheres)
 	}
 
 	if selector != nil {
@@ -565,6 +552,38 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 	}
 
 	return fmt.Sprintf("%s.Subquery{%s}", t.qualifier, strings.Join(parts, ", ")), nil
+}
+
+// navigationVia translates the navigation a subquery starts from into the
+// field of the surrounding row. The renderer finds the key and the foreign key
+// in the mapping, which can be configured in code that runs later.
+func (t *translator) navigationVia(start *navigation) (string, error) {
+	owner, path, err := t.rowPath(start.field.X)
+	if err != nil {
+		return "", err
+	}
+
+	if len(path) > 0 {
+		return fmt.Sprintf("%s.Field{Source: %d, Path: %s, Name: %q}", t.qualifier, owner, t.pathSource(path), start.field.Sel.Name), nil
+	}
+
+	return fmt.Sprintf("%s.Field{Source: %d, Name: %q}", t.qualifier, owner, start.field.Sel.Name), nil
+}
+
+// subqueryWheres translates the predicates of a subquery into its Wheres field.
+func (t *translator) subqueryWheres(predicates []ast.Expr, source int) (string, error) {
+	wheres := make([]string, len(predicates))
+
+	for index, predicate := range predicates {
+		translated, err := t.subqueryCondition(predicate, source)
+		if err != nil {
+			return "", err
+		}
+
+		wheres[index] = translated
+	}
+
+	return fmt.Sprintf("Wheres: []%s.Node{%s}", t.qualifier, strings.Join(wheres, ", ")), nil
 }
 
 // navigation is a field of type linq.OneToMany that starts a subquery, like u.Orders.
