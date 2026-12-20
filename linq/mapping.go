@@ -47,6 +47,11 @@ type FieldMap struct {
 	MaxLength  int
 	SQLType    string
 	NoIdentity bool
+	// Version marks the integer field that guards a row against lost
+	// updates. A Session sets it to 1 on insert and adds 1 on every update,
+	// and an update or delete only matches the row if the version is still
+	// the one the Session read.
+	Version bool
 }
 
 // IndexMap is an index on one or more fields.
@@ -211,6 +216,8 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 					entity.taggedKeys = append(entity.taggedKeys, field.Name)
 				case "noidentity":
 					mapped.NoIdentity = true
+				case "version":
+					mapped.Version = true
 				default:
 					entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the db tag has the unknown option %q", entityType.Name(), field.Name, option))
 				}
