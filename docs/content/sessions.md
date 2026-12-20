@@ -7,13 +7,14 @@ A `Session` does both for you. It remembers the entities it read, notices what y
 ```go
 session := db.NewSession()
 
-accounts, err := session.Load(ctx, db.Source[Account]().
-	Where(func(a Account) bool { return a.Owner == "ann" }))
+account, err := session.Source[Account]().
+	Where(func(a Account) bool { return a.Owner == "ann" }).
+	First(ctx)
 if err != nil {
 	return err
 }
 
-accounts[0].Balance -= 10
+account.Balance -= 10
 
 err = session.SaveChanges(ctx)
 ```
@@ -22,13 +23,17 @@ err = session.SaveChanges(ctx)
 
 ## Reading
 
-`session.Load(ctx, query)` runs a query of entities and returns pointers, `[]*Account`. Change an entity through its pointer, and the session sees it.
+`session.Source[Account]()` is a query like `db.Source[Account]()`, but the session tracks every row it returns. `Where`, `OrderBy`, `Skip` and `Take` work the same. The results are pointers: `ToList` returns `[]*Account`, `First` returns `*Account` and `Find(ctx, 1)` returns the row with that key. Change an entity through its pointer, and the session sees it.
 
-A session returns the same pointer for the same row. If two queries both read the account with the ID 1, you get one `*Account`, so a change made through one is visible in the other. If the session has the row already, `Load` returns the pointer you have and doesn't overwrite the changes you made to it.
+A session returns the same pointer for the same key, however you read the row. If `Find`, `First` and `ToList` all read the account with the ID 1, you get one `*Account`, so a change made through one is visible in the others. If the session has the row already, it returns the pointer you have and doesn't overwrite the changes you made to it. `Find` doesn't even run a query then.
 
-`ToList` doesn't track anything. It returns copies, which is what you want for a read-only endpoint. Use it when you don't plan to save.
+If you don't plan to save, call `AsNoTracking`. It returns a plain `db.Source` query that gives copies and tracks nothing, which is what you want for a read-only endpoint. You also need it for `Select`, the aggregates and `Include`, which `session.Source` doesn't have.
 
-`Load` needs an entity that has a key. It doesn't work after `Select`, because the rows are not entities then. The related rows that `Include` loads, like `user.Orders.Rows`, are not tracked. Load them with a query of their own through the session if you want to change them.
+```go
+accounts, err := session.Source[Account]().AsNoTracking().ToList(ctx)
+```
+
+The entity needs a key. The related rows that `Include` loads, like `user.Orders.Rows`, are not tracked. Read them with a query of their own through `session.Source` if you want to change them.
 
 ## Adding, attaching and removing
 
@@ -37,7 +42,7 @@ created := &Account{Owner: "cid", Balance: 7}
 err := session.Add(created)
 // SaveChanges inserts it, then sets created.ID and created.Version.
 
-err = session.Remove(accounts[0])
+err = session.Remove(account)
 // SaveChanges deletes the row.
 
 known := &Account{ID: 1, Owner: "ann", Balance: 100, Version: 1}
@@ -81,12 +86,12 @@ The entities in memory stay as they were, so you can start over with a new sessi
 for attempt := 0; attempt < 3; attempt++ {
 	session := db.NewSession()
 
-	accounts, err := session.Load(ctx, db.Source[Account]().Where(func(a Account) bool { return a.ID == id }))
+	account, err := session.Source[Account]().Find(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	accounts[0].Balance -= amount
+	account.Balance -= amount
 
 	err = session.SaveChanges(ctx)
 	if !errors.Is(err, linq.ErrConcurrencyConflict) {
