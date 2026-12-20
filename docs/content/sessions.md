@@ -61,6 +61,28 @@ document := &Document{ID: uuid.New(), Title: "Plan"}
 err := session.Add(document)
 ```
 
+## Defaults
+
+If a field has a [default](migrations.md), `Add` leaves it out of the `INSERT` when it is empty, so the database fills it in. `SaveChanges` then reads the value back into your entity.
+
+```go
+type Job struct {
+	ID        int
+	Title     string
+	Status    string    `default:"'new'"`
+	CreatedAt time.Time `default:"now()"`
+}
+
+job := &Job{Title: "build"}
+err := session.Add(job)
+err = session.SaveChanges(ctx)
+// job.Status is "new" and job.CreatedAt is the time of the database.
+```
+
+Note that an empty field always means "use the default", like in EF Core. You can't write `false`, `0` or `""` into a column that has a default. A field that you set is written as it is.
+
+A key can have a default too, like `default:"gen_random_uuid()"` on a UUID in PostgreSQL. The session reads the key back, and `Add` doesn't need it. MySQL can't return a key it made up, except a number from `AUTO_INCREMENT`, so there `SaveChanges` returns an error and you set the key before `Add`. For the other fields, MySQL reads the row back by its key.
+
 ## Optimistic concurrency
 
 Mark an integer field as the version of the row:

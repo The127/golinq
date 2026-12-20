@@ -47,6 +47,9 @@ type FieldMap struct {
 	MaxLength  int
 	SQLType    string
 	NoIdentity bool
+	// DefaultSQL is the SQL expression that gives the column a value when an
+	// INSERT leaves it out. A Session leaves out a field that is empty.
+	DefaultSQL string
 	// Version marks the integer field that guards a row against lost
 	// updates. A Session sets it to 1 on insert and adds 1 on every update,
 	// and an update or delete only matches the row if the version is still
@@ -227,6 +230,8 @@ func defaultEntityMap(entityType reflect.Type) *EntityMap {
 		mapped.Name, mapped.Column, mapped.Index = field.Name, column, index
 
 		mapped.SQLType = field.Tag.Get("coltype")
+		mapped.DefaultSQL = field.Tag.Get("default")
+
 		if length, hasLength := field.Tag.Lookup("max"); hasLength {
 			if mapped.MaxLength, err = strconv.Atoi(length); err != nil || mapped.MaxLength < 1 {
 				entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the max tag must be a number above 0, not %q", entityType.Name(), field.Name, length))

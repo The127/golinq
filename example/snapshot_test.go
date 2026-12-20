@@ -28,6 +28,7 @@ type Everything struct {
 	Nullable sql.NullInt64
 	Raw      string `coltype:"jsonb"`
 	Token    Token
+	Status   string `default:"'new'"`
 }
 
 // Token is a UUID like the one of github.com/google/uuid: 16 bytes that know how to be scanned.
@@ -46,6 +47,9 @@ type EverythingConfiguration struct{}
 func (EverythingConfiguration) Configure(builder *linq.EntityBuilder[Everything]) {
 	builder.Property(func(e Everything) any { return e.Name }).HasMaxLength(80)
 	builder.Property(func(e Everything) any { return e.Precise }).HasColumnType("numeric(12,2)")
+	builder.Property(func(e Everything) any { return e.Count }).HasDefaultValue(7)
+	builder.Property(func(e Everything) any { return e.Status }).HasDefaultValue("it's new")
+	builder.Property(func(e Everything) any { return e.At }).HasDefaultValueSQL("now()")
 	builder.Property(func(e Everything) any { return e.ID }).ValueGeneratedNever()
 	builder.HasIndex(func(e Everything) any { return nameAtKey{Name: e.Name, At: e.At} }).IsUnique()
 }
@@ -113,6 +117,7 @@ func TestSnapshotChoosesColumnTypesFromGoTypes(t *testing.T) {
 			{Name: "nullable", Type: migrate.BigInt, Nullable: true},
 			{Name: "raw", Type: migrate.String, SQLType: "jsonb"},
 			{Name: "token", Type: migrate.UUID},
+			{Name: "status", Type: migrate.String, Default: "'new'"},
 		},
 		PrimaryKey: []string{"id"},
 	}
@@ -136,6 +141,12 @@ func TestSnapshotFollowsTheConfiguration(t *testing.T) {
 	}
 	if byName["name"].MaxLength != 80 || byName["precise"].SQLType != "numeric(12,2)" || byName["id"].Identity {
 		t.Errorf("the configuration was not used: %+v", table.Columns)
+	}
+	wantDefaults := map[string]string{"count": "7", "status": "'it''s new'", "at": "now()"}
+	for column, want := range wantDefaults {
+		if byName[column].Default != want {
+			t.Errorf("the default of %s is %q, want %q", column, byName[column].Default, want)
+		}
 	}
 	wantIndex := migrate.Index{Name: "ix_everythings_name_at", Columns: []string{"name", "at"}, Unique: true}
 	if len(table.Indexes) != 1 || !reflect.DeepEqual(table.Indexes[0], wantIndex) {
@@ -240,4 +251,22 @@ type badIndexConfiguration struct{}
 
 func (badIndexConfiguration) Configure(builder *linq.EntityBuilder[User]) {
 	builder.HasIndex(func(u User) any { return u.Orders })
+}
+
+type Slotted struct {
+	ID   int
+	Slot Money `coltype:"numeric(12,2)"`
+}
+
+type SlottedConfiguration struct{}
+
+func (SlottedConfiguration) Configure(builder *linq.EntityBuilder[Slotted]) {
+	builder.Property(func(s Slotted) any { return s.Slot }).HasDefaultValue(Money{Cents: 1})
+}
+
+func TestSnapshotRefusesADefaultValueThatItCannotWrite(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{})
+	if err := db.Apply(SlottedConfiguration{}); err == nil || !strings.Contains(err.Error(), "can't be written") {
+		t.Errorf("got %v, want a refusal of the default of the type Money", err)
+	}
 }

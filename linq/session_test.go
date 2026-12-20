@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"golinq/dialect/mysql"
 	"golinq/dialect/postgres"
@@ -42,12 +44,16 @@ var sessionSchemas = map[string][]string{
 		`CREATE TABLE tags (id serial PRIMARY KEY, label text NOT NULL)`,
 		`CREATE TABLE stock_levels (warehouse text NOT NULL, quantity int NOT NULL)`,
 		`CREATE TABLE documents (id uuid PRIMARY KEY, title text NOT NULL, parent_id uuid NULL)`,
+		`CREATE TABLE jobs (id serial PRIMARY KEY, title text NOT NULL, status text NOT NULL DEFAULT 'new', attempts int NOT NULL DEFAULT 3, created_at timestamptz NOT NULL DEFAULT now())`,
+		`CREATE TABLE receipts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), note text NOT NULL)`,
 	},
 	"mysql": {
 		`CREATE TABLE accounts (id int AUTO_INCREMENT PRIMARY KEY, owner varchar(255) NOT NULL, balance int NOT NULL, note varchar(255) NULL, version int NOT NULL)`,
 		`CREATE TABLE tags (id int AUTO_INCREMENT PRIMARY KEY, label varchar(255) NOT NULL)`,
 		`CREATE TABLE stock_levels (warehouse varchar(255) NOT NULL, quantity int NOT NULL)`,
 		`CREATE TABLE documents (id binary(16) PRIMARY KEY, title varchar(255) NOT NULL, parent_id binary(16) NULL)`,
+		`CREATE TABLE jobs (id int AUTO_INCREMENT PRIMARY KEY, title varchar(255) NOT NULL, status varchar(255) NOT NULL DEFAULT 'new', attempts int NOT NULL DEFAULT 3, created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6))`,
+		`CREATE TABLE receipts (id binary(16) PRIMARY KEY DEFAULT (UUID_TO_BIN(UUID())), note varchar(255) NOT NULL)`,
 	},
 }
 
@@ -873,6 +879,117 @@ func TestAddRefusesAnEmptyKeyThatTheDatabaseDoesNotNumber(t *testing.T) {
 		// assert
 		if err == nil {
 			t.Error("got no error for a string key that is empty")
+		}
+	})
+}
+
+type job struct {
+	ID        int
+	Title     string
+	Status    string    `default:"'new'"`
+	Attempts  int       `default:"3"`
+	CreatedAt time.Time `default:"now()"`
+}
+
+type receipt struct {
+	ID   documentID `db:"id,key" default:"gen_random_uuid()"`
+	Note string
+}
+
+func TestAddLeavesOutEmptyFieldsWithADefaultAndSaveChangesReadsThemBack(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &job{Title: "build"}
+
+		if err := session.Add(created); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil || created.ID == 0 || created.Status != "new" || created.Attempts != 3 || created.CreatedAt.IsZero() {
+			t.Errorf("got %+v and %v, want the defaults of the database", created, err)
+		}
+	})
+}
+
+func TestAddWritesAFieldWithADefaultThatYouSet(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &job{Title: "build", Status: "done", Attempts: 9}
+
+		if err := session.Add(created); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		var status string
+
+		var attempts int
+
+		row := conn.QueryRow(`SELECT status, attempts FROM jobs WHERE id = ` + strconv.Itoa(created.ID))
+		if scanErr := row.Scan(&status, &attempts); err != nil || scanErr != nil || status != "done" || attempts != 9 {
+			t.Errorf("got %q, %d, %v, %v, want done and 9", status, attempts, err, scanErr)
+		}
+	})
+}
+
+func TestSaveChangesDoesNotSeeTheReadBackDefaultsAsChanges(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &job{Title: "build"}
+		_ = session.Add(created)
+		_ = session.SaveChanges(context.Background())
+
+		// act
+		created.Title = "test"
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		var status string
+
+		_ = conn.QueryRow(`SELECT status FROM jobs WHERE id = ` + strconv.Itoa(created.ID)).Scan(&status)
+
+		if err != nil || status != "new" {
+			t.Errorf("got %v and %q, want the title updated and the status as it was", err, status)
+		}
+	})
+}
+
+func TestAKeyWithADefaultIsGivenByTheDatabase(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &receipt{Note: "paid"}
+
+		if err := session.Add(created); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if strings.HasSuffix(t.Name(), "/mysql") {
+			// MySQL can't return a key that it made up, so it asks you to set it.
+			if err == nil {
+				t.Error("got no error, want one because MySQL can't tell the key")
+			}
+
+			return
+		}
+
+		found, findErr := db.NewSession().Source[receipt]().Find(context.Background(), created.ID)
+		if err != nil || created.ID == (documentID{}) || findErr != nil || found.Note != "paid" {
+			t.Errorf("got %+v, %v, %v, want a key from the database", created, err, findErr)
 		}
 	})
 }
