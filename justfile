@@ -17,8 +17,9 @@ mutate $base="origin/main":
         echo "The branch commits no Go code since it split off from $base."
         exit 0
     fi
-    worktree=$(mktemp -d)
-    tools=$(mktemp -d)
+    # The real paths, because the overlay names files by path and macOS temp directories are symlinks.
+    worktree=$(cd "$(mktemp -d)" && pwd -P)
+    tools=$(cd "$(mktemp -d)" && pwd -P)
     trap 'git worktree remove --force "$worktree"; rm -rf "$tools"' EXIT
     git worktree add --quiet --detach "$worktree" HEAD
     cd "$worktree"
