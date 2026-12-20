@@ -45,6 +45,8 @@ type renderer struct {
 	groupKey *bound
 	// unqualified writes a column without its table alias, for the CHECK of a table.
 	unqualified bool
+	// derived is set if the statement reads from the result of another query.
+	derived *derivation
 	// scope and captured belong to the lambda that is being rendered.
 	scope    map[int]binding
 	captured []any
@@ -98,6 +100,17 @@ func (r *renderer) fromClause() (string, error) {
 	main := r.rows[0]
 
 	from := " FROM " + r.quote(main.entity.Table) + " AS " + r.quote(main.alias)
+
+	if r.derived != nil {
+		statement, args, err := r.derived.inner.build(r.args, r.derived.selectList)
+		if err != nil {
+			return "", err
+		}
+
+		r.args = args
+		from = " FROM (" + statement + ") AS " + r.quote(main.alias)
+	}
+
 	for index, join := range r.joins {
 		clause, err := r.joinClause(join, index+1)
 		if err != nil {

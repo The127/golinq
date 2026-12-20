@@ -41,7 +41,7 @@ func (Query[T]) Max[V any](_ func(T) V) V { panic(outsideLambda) }
 
 // Contains is true if value is one of the selected values:
 // db.Source[Order]().Select(func(o Order) int { return o.UserID }).Contains(u.ID)
-func (Projected[R]) Contains(_ R) bool { panic(outsideLambda) }
+func (Query[T]) Contains(_ T) bool { panic(outsideLambda) }
 
 // EntityOf is what the precompiler writes to name the table of a subquery.
 func EntityOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
