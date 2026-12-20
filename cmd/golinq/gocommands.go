@@ -42,7 +42,17 @@ func runGo(ctx context.Context, goCommand string, goArguments []string, stdout, 
 
 // runGoWithOverlay runs go with the precompiled sources, and returns the exit code of go as an error.
 func runGoWithOverlay(ctx context.Context, overlayPath, goCommand string, goArguments []string, stdout, stderr io.Writer) error {
-	command := exec.CommandContext(ctx, "go", append([]string{goCommand, "-overlay=" + overlayPath}, goArguments...)...) //nolint:gosec // golinq runs the go tool with the flags the user gave it
+	goFlags := []string{goCommand, "-overlay=" + overlayPath}
+	if collectsCoverage(goArguments) {
+		toolexec, err := coverToolexecFlag(overlayPath)
+		if err != nil {
+			return err
+		}
+
+		goFlags = append(goFlags, toolexec)
+	}
+
+	command := exec.CommandContext(ctx, "go", append(goFlags, goArguments...)...) //nolint:gosec // golinq runs the go tool with the flags the user gave it
 
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, stdout, stderr
 	if err := command.Run(); err != nil {

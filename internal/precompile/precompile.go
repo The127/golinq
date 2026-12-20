@@ -90,7 +90,14 @@ func Overlay(directory, workDirectory string) (string, error) {
 				continue
 			}
 
-			copyPath := filepath.Join(workDirectory, fmt.Sprintf("%d_%s", len(replacements), filepath.Base(path)))
+			// The copy keeps the file name, because the cover tool names the
+			// file in the coverage profile after it.
+			copyDirectory := filepath.Join(workDirectory, strconv.Itoa(len(replacements)))
+			if err := os.Mkdir(copyDirectory, 0o700); err != nil {
+				return "", err
+			}
+
+			copyPath := filepath.Join(copyDirectory, filepath.Base(path))
 			if err := os.WriteFile(copyPath, rewritten, 0o600); err != nil {
 				return "", err
 			}
@@ -107,6 +114,22 @@ func Overlay(directory, workDirectory string) (string, error) {
 	overlayPath := filepath.Join(workDirectory, "overlay.json")
 
 	return overlayPath, os.WriteFile(overlayPath, encoded, 0o600)
+}
+
+// Replacements reads an overlay that Overlay wrote. It maps the path of each
+// rewritten file to the path of its copy.
+func Replacements(overlayPath string) (map[string]string, error) {
+	encoded, err := os.ReadFile(overlayPath) //nolint:gosec // the path is in the user's own project
+	if err != nil {
+		return nil, err
+	}
+
+	var overlay map[string]map[string]string
+	if err := json.Unmarshal(encoded, &overlay); err != nil {
+		return nil, err
+	}
+
+	return overlay["Replace"], nil
 }
 
 // AddFile adds a file to an overlay that Overlay wrote. The file doesn't have

@@ -2,9 +2,10 @@
 default:
     @{{just_executable()}} --list
 
-# Run the tests with the race detector. The tests of the example need the precompiled queries, so golinq runs them.
+# Run the tests with the race detector, and write their coverage to coverage/unit.out. The tests of the example need the precompiled queries, so golinq runs them.
 test:
-    go run ./cmd/golinq test -race -count=1 ./...
+    mkdir -p coverage
+    go run ./cmd/golinq test -race -count=1 -coverpkg=golinq/... -coverprofile=coverage/unit.out ./...
 
 # Mutation-test the Go code committed since the branch split off from base, in a clean worktree, as .gremlins.yaml says.
 mutate $base="origin/main":
