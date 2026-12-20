@@ -26,6 +26,10 @@ type EntityMap struct {
 	// OneToMany it is a field of the other struct, and for a ManyToOne it is
 	// a field of this one. Without an entry, the convention finds it.
 	Relations map[string]string
+	// ForeignKeyNames hold, for each navigation field, the name of its foreign key constraint.
+	ForeignKeyNames map[string]string
+	// PrimaryKeyName is the name of the primary key constraint. Without one, the NamingStrategy chooses.
+	PrimaryKeyName string
 	// Indexes are the indexes that migrations create, besides the ones for foreign keys.
 	Indexes []IndexMap
 	// taggedKeys are the fields that the db tag marks as key.
@@ -92,6 +96,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied.Fields = slices.Clone(entity.Fields)
 	copied.Indexes = slices.Clone(entity.Indexes)
 	copied.Relations = maps.Clone(entity.Relations)
+	copied.ForeignKeyNames = maps.Clone(entity.ForeignKeyNames)
 
 	return &copied
 }
@@ -142,6 +147,7 @@ func (entity *EntityMap) column(fieldName string) (string, bool) {
 //	`max:"100"`                       the length of a string column, for migrations
 //	`coltype:"jsonb"`                 the SQL type of the column, for migrations
 //	`fk:"WrittenBy"`                  on a navigation field, names the foreign key
+//	`constraint:"fk_books_author"`    on a navigation field, names the foreign key constraint
 //
 // Then a configuration that you apply with DB.Apply. DB.Validate reports
 // what the mapping can't work out, and so does the first query of a type.
@@ -152,6 +158,18 @@ type Mapping struct {
 	// registered are the entity types of the model, see DB.Entity.
 	registered []reflect.Type
 	naming     NamingStrategy
+}
+
+// constraintNamer is how the model names constraints and indexes it doesn't name.
+func (mapping *Mapping) constraintNamer() ConstraintNamer {
+	mapping.mu.Lock()
+	defer mapping.mu.Unlock()
+
+	if namer, isNamer := mapping.naming.(ConstraintNamer); isNamer {
+		return namer
+	}
+
+	return Naming{}
 }
 
 func newMapping(naming NamingStrategy) *Mapping {
@@ -195,7 +213,7 @@ type tableNamer interface{ TableName() string }
 type keylessMarker interface{ Keyless() }
 
 func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
-	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}}
+	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}, ForeignKeyNames: map[string]string{}}
 
 	instance := reflect.New(entityType).Interface()
 	if namer, hasName := instance.(tableNamer); hasName {
@@ -216,6 +234,10 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 		if fieldIsNavigation(field.Type) {
 			if tagged, hasTag := field.Tag.Lookup("fk"); hasTag {
 				entity.Relations[field.Name] = tagged
+			}
+
+			if tagged, hasTag := field.Tag.Lookup("constraint"); hasTag {
+				entity.ForeignKeyNames[field.Name] = tagged
 			}
 
 			continue

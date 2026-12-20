@@ -120,8 +120,15 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 		table.Columns = append(table.Columns, column)
 	}
 
+	if len(table.PrimaryKey) > 0 {
+		table.PrimaryKeyName = entity.PrimaryKeyName
+		if table.PrimaryKeyName == "" {
+			table.PrimaryKeyName = mapping.constraintNamer().PrimaryKeyName(entity.Table)
+		}
+	}
+
 	for _, index := range entity.Indexes {
-		indexed, err := indexOf(entity, index)
+		indexed, err := indexOf(entity, index, mapping.constraintNamer())
 		if err != nil {
 			return table, fmt.Errorf("linq: %s: %w", entityType.Name(), err)
 		}
@@ -230,6 +237,10 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 		return slices.IndexFunc(snapshot.Tables, func(table migrate.Table) bool { return table.Name == name })
 	}
 
+	namer := mapping.constraintNamer()
+	// explicitNames are the names that the model gave, for the foreign key of a table and a column.
+	explicitNames := map[string]string{}
+
 	for _, ownerType := range entityTypes {
 		for index := range ownerType.NumField() {
 			field := ownerType.Field(index)
@@ -261,15 +272,36 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 			}
 
 			key := migrate.ForeignKey{
-				Name:       constraintName("fk", holder.Table, []string{foreignColumn, principal.Table}),
+				Name:       namer.ForeignKeyName(holder.Table, []string{foreignColumn}, principal.Table),
 				Columns:    []string{foreignColumn},
 				RefTable:   principal.Table,
 				RefColumns: []string{principalColumn},
 			}
 
+			// Both sides of a relation, the ManyToOne and the OneToMany, describe one foreign key.
+			// Either of them can name it.
+			explicitKey := holder.Table + "." + foreignColumn
+			explicit := mapping.forType(ownerType).ForeignKeyNames[field.Name]
+
+			if previous, named := explicitNames[explicitKey]; named && explicit != "" && previous != explicit {
+				return fmt.Errorf("linq: the foreign key %s.%s is named %q on one side and %q on the other", holder.Table, foreignColumn, previous, explicit)
+			}
+
 			table := &snapshot.Tables[tableIndex(holder.Table)]
-			if slices.ContainsFunc(table.ForeignKeys, func(other migrate.ForeignKey) bool { return other.Name == key.Name }) {
+			if existing := slices.IndexFunc(table.ForeignKeys, func(other migrate.ForeignKey) bool {
+				return slices.Equal(other.Columns, key.Columns) && other.RefTable == key.RefTable
+			}); existing >= 0 {
+				if explicit != "" {
+					table.ForeignKeys[existing].Name = explicit
+					explicitNames[explicitKey] = explicit
+				}
+
 				continue
+			}
+
+			if explicit != "" {
+				key.Name = explicit
+				explicitNames[explicitKey] = explicit
 			}
 
 			table.ForeignKeys = append(table.ForeignKeys, key)
@@ -278,7 +310,7 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 				return coversForeignKey(other, foreignColumn)
 			})
 			if !covered {
-				table.Indexes = append(table.Indexes, migrate.Index{Name: constraintName("ix", holder.Table, key.Columns), Columns: key.Columns})
+				table.Indexes = append(table.Indexes, migrate.Index{Name: namer.IndexName(holder.Table, key.Columns), Columns: key.Columns})
 			}
 		}
 	}
@@ -289,7 +321,7 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 // constraintName is prefix_table_columns. Databases cut names at 63 or 64
 // characters, so a long name keeps its start and ends with a hash of the whole.
 func constraintName(prefix, table string, columns []string) string {
-	name := prefix + "_" + table + "_" + strings.Join(columns, "_")
+	name := strings.Join(append([]string{prefix, table}, columns...), "_")
 	if len(name) <= 60 {
 		return name
 	}
@@ -314,7 +346,7 @@ func (db *DB) Migrate(ctx context.Context) error {
 }
 
 // indexOf describes an index of the model for migrations.
-func indexOf(entity *EntityMap, index IndexMap) (migrate.Index, error) {
+func indexOf(entity *EntityMap, index IndexMap, namer ConstraintNamer) (migrate.Index, error) {
 	columns := make([]string, len(index.Fields))
 	for position, name := range index.Fields {
 		columns[position], _ = entity.column(name)
@@ -322,7 +354,7 @@ func indexOf(entity *EntityMap, index IndexMap) (migrate.Index, error) {
 
 	name := index.Name
 	if name == "" {
-		name = constraintName("ix", entity.Table, columns)
+		name = namer.IndexName(entity.Table, columns)
 	}
 
 	if len(index.Descending) > len(index.Fields) || len(index.Operators) > len(index.Fields) {

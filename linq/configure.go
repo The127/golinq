@@ -86,6 +86,14 @@ func (builder *EntityBuilder[T]) HasKey(_ func(T) any) *EntityBuilder[T] {
 	return builder
 }
 
+// HasPrimaryKeyName names the primary key constraint in the database. Without
+// a name, the NamingStrategy chooses one, and by default the database does.
+// MySQL accepts the name and calls every primary key PRIMARY.
+func (builder *EntityBuilder[T]) HasPrimaryKeyName(name string) *EntityBuilder[T] {
+	builder.entity.PrimaryKeyName = name
+	return builder
+}
+
 // HasNoKey says that the struct has no key. Its rows can be read, but it can't
 // have navigation properties.
 func (builder *EntityBuilder[T]) HasNoKey() *EntityBuilder[T] {
@@ -431,6 +439,15 @@ func (collection *CollectionBuilder[T, C]) HasForeignKey(_ func(C) any) *Collect
 	return collection
 }
 
+// HasConstraintName names the foreign key constraint in the database.
+func (collection *CollectionBuilder[T, C]) HasConstraintName(name string) *CollectionBuilder[T, C] {
+	if collection.name != "" {
+		collection.builder.entity.ForeignKeyNames[collection.name] = name
+	}
+
+	return collection
+}
+
 // ReferenceBuilder configures a ManyToOne field of T that points to a row of R.
 type ReferenceBuilder[T, R any] struct {
 	pendingLambdas
@@ -450,6 +467,15 @@ func (reference *ReferenceBuilder[T, R]) HasForeignKey(_ func(T) any) *Reference
 	foreign := namedField(&reference.pendingLambdas, reflect.TypeFor[T](), &reference.builder.problems)
 	if foreign != "" && reference.name != "" {
 		reference.builder.entity.Relations[reference.name] = foreign
+	}
+
+	return reference
+}
+
+// HasConstraintName names the foreign key constraint in the database.
+func (reference *ReferenceBuilder[T, R]) HasConstraintName(name string) *ReferenceBuilder[T, R] {
+	if reference.name != "" {
+		reference.builder.entity.ForeignKeyNames[reference.name] = name
 	}
 
 	return reference

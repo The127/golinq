@@ -82,11 +82,13 @@ type ForeignKey struct {
 
 // Table is a table with everything that belongs to it.
 type Table struct {
-	Name        string       `json:"name"`
-	Columns     []Column     `json:"columns"`
-	PrimaryKey  []string     `json:"primaryKey,omitempty"`
-	Indexes     []Index      `json:"indexes,omitempty"`
-	ForeignKeys []ForeignKey `json:"foreignKeys,omitempty"`
+	Name       string   `json:"name"`
+	Columns    []Column `json:"columns"`
+	PrimaryKey []string `json:"primaryKey,omitempty"`
+	// PrimaryKeyName is the name of the primary key constraint. Without one, the database names it.
+	PrimaryKeyName string       `json:"primaryKeyName,omitempty"`
+	Indexes        []Index      `json:"indexes,omitempty"`
+	ForeignKeys    []ForeignKey `json:"foreignKeys,omitempty"`
 }
 
 // Snapshot is the schema that a model describes, or that migrations lead to.

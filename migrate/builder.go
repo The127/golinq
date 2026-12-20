@@ -95,6 +95,9 @@ func (table *TableBuilder) Column(name string, columnType Type) *ColumnBuilder {
 // PrimaryKey sets the columns of the primary key.
 func (table *TableBuilder) PrimaryKey(columns ...string) { table.operation.PrimaryKey = columns }
 
+// PrimaryKeyName names the primary key constraint. MySQL accepts the name and calls every primary key PRIMARY.
+func (table *TableBuilder) PrimaryKeyName(name string) { table.operation.PrimaryKeyName = name }
+
 // ColumnBuilder refines one column.
 type ColumnBuilder struct {
 	column *Column

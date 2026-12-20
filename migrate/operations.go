@@ -9,6 +9,8 @@ type CreateTable struct {
 	Name       string
 	Columns    []Column
 	PrimaryKey []string
+	// PrimaryKeyName names the constraint. MySQL accepts the name and calls every primary key PRIMARY.
+	PrimaryKeyName string
 }
 
 // DropTable drops a table.

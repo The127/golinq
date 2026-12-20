@@ -405,3 +405,118 @@ func TestAPartialIndexDoesNotStandInForTheIndexOfAForeignKey(t *testing.T) {
 		t.Errorf("got %v, want %v", names, want)
 	}
 }
+
+// Crew names its foreign key with a tag on the OneToMany side.
+type Crew struct {
+	ID      int
+	Sailors linq.OneToMany[Sailor] `constraint:"fk_sailors_in_crew"`
+}
+
+type Sailor struct {
+	ID     int
+	CrewID int
+	Crew   linq.ManyToOne[Crew]
+}
+
+// Dock and Boat name the foreign key in a configuration.
+type Dock struct {
+	ID    int
+	Boats linq.OneToMany[Boat]
+}
+
+type Boat struct {
+	ID     int
+	DockID int
+	Dock   linq.ManyToOne[Dock]
+}
+
+type BoatConfiguration struct{}
+
+func (BoatConfiguration) Configure(builder *linq.EntityBuilder[Boat]) {
+	builder.HasOne(func(b Boat) linq.ManyToOne[Dock] { return b.Dock }).HasConstraintName("fk_boat_at_dock")
+}
+
+// Squad and Soldier name the one foreign key differently on each side.
+type Squad struct {
+	ID       int
+	Soldiers linq.OneToMany[Soldier] `constraint:"fk_one"`
+}
+
+type Soldier struct {
+	ID      int
+	SquadID int
+	Squad   linq.ManyToOne[Squad] `constraint:"fk_two"`
+}
+
+type Pier struct{ ID int }
+
+type PierConfiguration struct{}
+
+func (PierConfiguration) Configure(builder *linq.EntityBuilder[Pier]) {
+	builder.HasPrimaryKeyName("pk_pier")
+}
+
+func TestSnapshotUsesTheNameOfAForeignKeyThatTheModelGives(t *testing.T) {
+	tests := map[string]struct {
+		register func(db *linq.DB)
+		table    string
+		want     string
+	}{
+		"a tag on the collection":      {func(db *linq.DB) { db.Entity[Crew]() }, "sailors", "fk_sailors_in_crew"},
+		"a configuration on the field": {func(db *linq.DB) { _ = db.Apply(BoatConfiguration{}); db.Entity[Dock]() }, "boats", "fk_boat_at_dock"},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			table := tableNamed(t, snapshotOf(t, test.register), test.table)
+
+			if len(table.ForeignKeys) != 1 || table.ForeignKeys[0].Name != test.want {
+				t.Errorf("got %+v, want the name %s", table.ForeignKeys, test.want)
+			}
+		})
+	}
+}
+
+func TestSnapshotRefusesTwoNamesForOneForeignKey(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{})
+	db.Entity[Squad]()
+
+	if _, err := db.Snapshot(); err == nil || !strings.Contains(err.Error(), `named "fk_one" on one side and "fk_two" on the other`) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestSnapshotNamesThePrimaryKeyWhenTheModelOrTheStrategyDoes(t *testing.T) {
+	named := snapshotOf(t, func(db *linq.DB) { _ = db.Apply(PierConfiguration{}) })
+	byStrategy := linq.Open(nil, postgres.Dialect{}, linq.WithNamingStrategy(linq.Naming{NamePrimaryKeys: true}))
+	byStrategy.Entity[Dock]()
+	conventional, err := byStrategy.Snapshot()
+	plain := snapshotOf(t, func(db *linq.DB) { db.Entity[Author]() })
+
+	got := []string{tableNamed(t, named, "piers").PrimaryKeyName, tableNamed(t, conventional, "docks").PrimaryKeyName, tableNamed(t, plain, "authors").PrimaryKeyName}
+	if err != nil || !reflect.DeepEqual(got, []string{"pk_pier", "pk_docks", ""}) {
+		t.Errorf("got %q and %v", got, err)
+	}
+}
+
+type upperConstraints struct{ linq.Naming }
+
+func (upperConstraints) PrimaryKeyName(table string) string { return "PK_" + strings.ToUpper(table) }
+func (upperConstraints) ForeignKeyName(table string, _ []string, referencedTable string) string {
+	return "FK_" + strings.ToUpper(table) + "_" + strings.ToUpper(referencedTable)
+}
+func (upperConstraints) IndexName(table string, columns []string) string {
+	return "IX_" + strings.ToUpper(table) + "_" + strings.ToUpper(strings.Join(columns, "_"))
+}
+
+func TestAStrategyOfYourOwnNamesTheConstraints(t *testing.T) {
+	db := linq.Open(nil, postgres.Dialect{}, linq.WithNamingStrategy(upperConstraints{}))
+	db.Entity[Boat]()
+
+	snapshot, err := db.Snapshot()
+	boats := tableNamed(t, snapshot, "boats")
+
+	if err != nil || boats.PrimaryKeyName != "PK_BOATS" || boats.ForeignKeys[0].Name != "FK_BOATS_DOCKS" || boats.Indexes[0].Name != "IX_BOATS_DOCK_ID" {
+		t.Errorf("got %+v and %v", boats, err)
+	}
+}

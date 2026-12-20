@@ -93,7 +93,7 @@ func TestTheNamesOfIndexesFollowTheStrategy(t *testing.T) {
 
 	snapshot, err := db.Snapshot()
 
-	if err != nil || len(snapshot.Tables) != 1 || snapshot.Tables[0].Name != "OrderLine" || snapshot.Tables[0].Indexes[0].Name != "ix_OrderLine_Note" {
-		t.Errorf("got %+v and %v, want the table OrderLine and the index ix_OrderLine_Note", snapshot, err)
+	if err != nil || len(snapshot.Tables) != 1 || snapshot.Tables[0].Name != "OrderLine" || snapshot.Tables[0].Indexes[0].Name != "IX_OrderLine_Note" {
+		t.Errorf("got %+v and %v, want the table OrderLine and the index IX_OrderLine_Note", snapshot, err)
 	}
 }

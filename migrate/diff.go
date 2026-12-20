@@ -75,7 +75,7 @@ func (steps *diffSteps) dropTable(table Table) {
 }
 
 func (steps *diffSteps) createTable(table Table) {
-	steps.createTables = append(steps.createTables, &CreateTable{Name: table.Name, Columns: table.Columns, PrimaryKey: table.PrimaryKey})
+	steps.createTables = append(steps.createTables, &CreateTable{Name: table.Name, Columns: table.Columns, PrimaryKey: table.PrimaryKey, PrimaryKeyName: table.PrimaryKeyName})
 
 	for _, index := range table.Indexes {
 		steps.createIndexes = append(steps.createIndexes, &CreateIndex{Table: table.Name, Index: index})
@@ -90,6 +90,10 @@ func (steps *diffSteps) createTable(table Table) {
 func (steps *diffSteps) changeTable(oldTable, newTable Table) error {
 	if !slices.Equal(oldTable.PrimaryKey, newTable.PrimaryKey) {
 		return fmt.Errorf("the primary key of %s changes from (%v) to (%v), which needs decisions about the data. Write that migration by hand", oldTable.Name, oldTable.PrimaryKey, newTable.PrimaryKey)
+	}
+
+	if oldTable.PrimaryKeyName != newTable.PrimaryKeyName {
+		return fmt.Errorf("the primary key of %s is named %q and would be named %q. Renaming a primary key is different in every database, so write that migration by hand", oldTable.Name, oldTable.PrimaryKeyName, newTable.PrimaryKeyName)
 	}
 
 	for _, oldKey := range oldTable.ForeignKeys {
