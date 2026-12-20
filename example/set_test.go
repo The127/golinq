@@ -146,3 +146,106 @@ func TestSetThenIncludeLoadsTheLevelBelow(t *testing.T) {
 		})
 	}
 }
+
+func TestSetIncludeReturnsTheTrackedPointersOfTheRelatedRows(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+			session := db.NewSession()
+			firstOrder, _ := session.Source[Order]().OrderBy(func(o Order) any { return o.Total }).First(ctx)
+
+			// act
+			ann, err := session.Source[User]().
+				Where(func(u User) bool { return u.Name == "Ann" }).
+				Include(func(u User) any { return u.Orders }).
+				First(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			order := ann.Orders.Rows[0]
+			order.Total = 999
+			saveError := session.SaveChanges(ctx)
+
+			// assert
+			found, _ := db.Source[Order]().Where(func(o Order) bool { return o.ID == order.ID }).First(ctx)
+			if saveError != nil || found.Total != 999 {
+				t.Errorf("got %v and total %d, want the change of the included order saved", saveError, found.Total)
+			}
+
+			byFind, _ := session.Source[Order]().Find(ctx, order.ID)
+			if byFind != order || firstOrder == order {
+				t.Errorf("Find returned the included pointer: %v. The order that was tracked before is another row: %v", byFind == order, firstOrder != order)
+			}
+		})
+	}
+}
+
+func TestSetIncludeReusesAnOrderThatTheSessionTracksAlready(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			session := fixture.withDatabase(t).NewSession()
+			cheapest, _ := session.Source[Order]().OrderBy(func(o Order) any { return o.Total }).First(ctx)
+			cheapest.Total = 11
+
+			// act
+			users, err := session.Source[User]().
+				Where(func(u User) bool { return u.ID == cheapest.UserID }).
+				Include(func(u User) any { return u.Orders }).
+				ToList(ctx)
+
+			// assert
+			if err != nil || len(users) != 1 || len(users[0].Orders.Rows) != 1 || users[0].Orders.Rows[0] != cheapest || cheapest.Total != 11 {
+				t.Errorf("got %v and %v, want the tracked order itself, with its change", err, users)
+			}
+		})
+	}
+}
+
+func TestSetIncludeOfAReferenceReturnsTheTrackedUser(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			session := fixture.withDatabase(t).NewSession()
+
+			// act
+			orders, err := session.Source[Order]().
+				Include(func(o Order) any { return o.User }).
+				OrderBy(func(o Order) any { return o.Total }).
+				ToList(ctx)
+
+			// assert
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ann, _ := session.Source[User]().Find(ctx, orders[1].UserID)
+			if orders[1].User.Row != ann || orders[1].User.Row != orders[2].User.Row {
+				t.Errorf("want one tracked pointer for Ann, got %p, %p and %p", orders[1].User.Row, orders[2].User.Row, ann)
+			}
+		})
+	}
+}
+
+func TestIncludeOfAQueryStillGivesPointersToCopies(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+
+			// act
+			users, err := db.Source[User]().Include(func(u User) any { return u.Orders }).ToList(ctx)
+
+			// assert
+			if err != nil || len(users[0].Orders.Rows) == 0 || users[0].Orders.Rows[0] == nil {
+				t.Errorf("got %v and %v, want pointers to the loaded rows", err, users)
+			}
+		})
+	}
+}

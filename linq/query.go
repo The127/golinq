@@ -241,7 +241,7 @@ func (q Query[T]) ToList(ctx context.Context) ([]T, error) {
 		return nil, err
 	}
 
-	return result, q.db.loadIncludes(ctx, reflect.ValueOf(result), loads)
+	return result, q.db.loadIncludes(ctx, pointersTo(result), loads, nil)
 }
 
 // First runs the query and returns its first row.
@@ -520,4 +520,14 @@ func scanAll[R any](ctx context.Context, db *DB, statement string, args []any, d
 	}
 
 	return result, rows.Err()
+}
+
+// pointersTo returns the address of every element, as a slice of pointers.
+func pointersTo[T any](rows []T) reflect.Value {
+	pointers := reflect.MakeSlice(reflect.TypeFor[[]*T](), 0, len(rows))
+	for index := range rows {
+		pointers = reflect.Append(pointers, reflect.ValueOf(&rows[index]))
+	}
+
+	return pointers
 }

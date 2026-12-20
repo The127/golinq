@@ -20,6 +20,8 @@ That keeps the rows from multiplying, which a join would do. The two reads don't
 `Row` stays nil if nothing matched. Call `Include` again to load more fields.
 The related rows come in the order of their `ID`.
 
+`Rows` holds pointers, and `Row` is a pointer. On a query from `db.Source` they point to copies. On a query from `session.Source` they are the pointers that the session tracks, so a change to `user.Orders.Rows[0]` is saved by `SaveChanges`, and `session.Source[Order]().Find(ctx, id)` returns the same pointer. If the session tracked a row already, `Include` uses it and keeps the changes you made to it.
+
 `ThenInclude` loads a field of the rows that the call before it loaded. Say which type those rows have,
 so the compiler can check the field:
 

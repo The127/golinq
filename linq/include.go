@@ -155,7 +155,12 @@ func planInclude(mapping *Mapping, ownerType reflect.Type, fieldName string) (*i
 
 const includeChunkSize = 500
 
-func (db *DB) loadIncludes(ctx context.Context, owners reflect.Value, loads []*includeLoad) error {
+// tracker turns a freshly read row into the pointer that a Session tracks for
+// its key. A query without a Session doesn't have one, and keeps the rows as they are.
+type tracker func(row reflect.Value) (reflect.Value, error)
+
+// loadIncludes fills the navigation fields of the owners, a slice of pointers.
+func (db *DB) loadIncludes(ctx context.Context, owners reflect.Value, loads []*includeLoad, track tracker) error {
 	if owners.Len() == 0 {
 		return nil
 	}
@@ -163,9 +168,9 @@ func (db *DB) loadIncludes(ctx context.Context, owners reflect.Value, loads []*i
 	for _, load := range loads {
 		var err error
 		if load.toMany {
-			err = db.loadCollection(ctx, owners, load)
+			err = db.loadCollection(ctx, owners, load, track)
 		} else {
-			err = db.loadReference(ctx, owners, load)
+			err = db.loadReference(ctx, owners, load, track)
 		}
 
 		if err != nil {
@@ -177,19 +182,19 @@ func (db *DB) loadIncludes(ctx context.Context, owners reflect.Value, loads []*i
 }
 
 // loadCollection loads the rows that point to the owners with their foreign key.
-func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *includeLoad) error {
+func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *includeLoad, track tracker) error {
 	keys, err := distinctKeys(owners, load.ownerKey)
 	if err != nil {
 		return err
 	}
 
-	related, err := db.readRelated(ctx, load.target, load.foreign, keys)
+	related, err := db.readRelated(ctx, load.target, load.foreign, keys, track)
 	if err != nil {
 		return err
 	}
 
 	// The rows get what is below them before they are copied into their owners.
-	if err := db.loadIncludes(ctx, related, load.deeper); err != nil {
+	if err := db.loadIncludes(ctx, related, load.deeper, track); err != nil {
 		return err
 	}
 
@@ -198,17 +203,17 @@ func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *in
 	for index := range related.Len() {
 		row := related.Index(index)
 
-		key, present := keyOf(row.FieldByName(load.foreign))
+		key, present := keyOf(row.Elem().FieldByName(load.foreign))
 		if present {
 			byOwner[key] = append(byOwner[key], row)
 		}
 	}
 
 	for index := range owners.Len() {
-		owner := owners.Index(index)
+		owner := owners.Index(index).Elem()
 		key, _ := keyOf(owner.FieldByName(load.ownerKey))
 
-		rows := reflect.MakeSlice(reflect.SliceOf(load.target), 0, len(byOwner[key]))
+		rows := reflect.MakeSlice(reflect.SliceOf(reflect.PointerTo(load.target)), 0, len(byOwner[key]))
 		for _, row := range byOwner[key] {
 			rows = reflect.Append(rows, row)
 		}
@@ -220,7 +225,7 @@ func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *in
 }
 
 // loadReference loads the row that each owner points to, once for every key.
-func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *includeLoad) error {
+func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *includeLoad, track tracker) error {
 	keys, err := distinctKeys(owners, load.foreign)
 	if err != nil {
 		return err
@@ -230,26 +235,25 @@ func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *inc
 		return nil
 	}
 
-	related, err := db.readRelated(ctx, load.target, load.targetKey, keys)
+	related, err := db.readRelated(ctx, load.target, load.targetKey, keys, track)
 	if err != nil {
 		return err
 	}
 
-	if err := db.loadIncludes(ctx, related, load.deeper); err != nil {
+	if err := db.loadIncludes(ctx, related, load.deeper, track); err != nil {
 		return err
 	}
 
 	byKey := map[string]reflect.Value{}
 
 	for index := range related.Len() {
-		row := reflect.New(load.target)
-		row.Elem().Set(related.Index(index))
+		row := related.Index(index)
 		key, _ := keyOf(row.Elem().FieldByName(load.targetKey))
 		byKey[key] = row
 	}
 
 	for index := range owners.Len() {
-		owner := owners.Index(index)
+		owner := owners.Index(index).Elem()
 		if key, present := keyOf(owner.FieldByName(load.foreign)); present {
 			if row, found := byKey[key]; found {
 				owner.FieldByName(load.field.Name).FieldByName("Row").Set(row)
@@ -262,8 +266,8 @@ func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *inc
 
 // distinctKeys reads a field of every row. A NULL key has no related rows, so it is left out.
 func distinctKeys(rows reflect.Value, fieldName string) ([]any, error) {
-	if _, found := rows.Type().Elem().FieldByName(fieldName); !found {
-		return nil, fmt.Errorf("%s needs a field %s", rows.Type().Elem().Name(), fieldName)
+	if _, found := rows.Type().Elem().Elem().FieldByName(fieldName); !found {
+		return nil, fmt.Errorf("%s needs a field %s", rows.Type().Elem().Elem().Name(), fieldName)
 	}
 
 	seen := map[string]bool{}
@@ -271,7 +275,7 @@ func distinctKeys(rows reflect.Value, fieldName string) ([]any, error) {
 	var keys []any
 
 	for index := range rows.Len() {
-		value := rows.Index(index).FieldByName(fieldName)
+		value := rows.Index(index).Elem().FieldByName(fieldName)
 
 		key, present := keyOf(value)
 		if !present || seen[key] {
@@ -305,8 +309,8 @@ func keyOf(value reflect.Value) (string, bool) {
 }
 
 // readRelated reads the rows of an entity whose column has one of the keys, in
-// chunks that keep the number of arguments small. It returns a slice of the entity.
-func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldName string, keys []any) (reflect.Value, error) {
+// chunks that keep the number of arguments small. It returns a slice of pointers to the entity.
+func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldName string, keys []any, track tracker) (reflect.Value, error) {
 	entity := db.mapping.forType(entityType)
 
 	column, found := entity.column(fieldName)
@@ -326,7 +330,7 @@ func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldNam
 		orderBy = " ORDER BY " + quote(idColumn)
 	}
 
-	result := reflect.MakeSlice(reflect.SliceOf(entityType), 0, len(keys))
+	result := reflect.MakeSlice(reflect.SliceOf(reflect.PointerTo(entityType)), 0, len(keys))
 	for chunk := range slices.Chunk(keys, includeChunkSize) {
 		placeholders := make([]string, len(chunk))
 		for index := range chunk {
@@ -335,7 +339,7 @@ func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldNam
 
 		statement := "SELECT " + strings.Join(columns, ", ") + " FROM " + quote(entity.Table) +
 			" WHERE " + quote(column) + " IN (" + strings.Join(placeholders, ", ") + ")" + orderBy
-		if err := db.scanEntities(ctx, entity, entityType, statement, argumentsFor(db.dialect, chunk), &result); err != nil {
+		if err := db.scanEntities(ctx, entity, entityType, statement, argumentsFor(db.dialect, chunk), track, &result); err != nil {
 			return reflect.Value{}, err
 		}
 	}
@@ -343,7 +347,7 @@ func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldNam
 	return result, nil
 }
 
-func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType reflect.Type, statement string, args []any, result *reflect.Value) error {
+func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType reflect.Type, statement string, args []any, track tracker, result *reflect.Value) error {
 	rows, err := db.conn.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return err
@@ -351,15 +355,22 @@ func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType re
 	defer rows.Close()
 
 	for rows.Next() {
-		row := reflect.New(entityType).Elem()
+		row := reflect.New(entityType)
 
 		destinations := make([]any, len(entity.Fields))
 		for index, field := range entity.Fields {
-			destinations[index] = row.Field(field.Index).Addr().Interface()
+			destinations[index] = row.Elem().Field(field.Index).Addr().Interface()
 		}
 
 		if err := rows.Scan(destinationsFor(db.dialect, destinations)...); err != nil {
 			return err
+		}
+
+		if track != nil {
+			var err error
+			if row, err = track(row); err != nil {
+				return err
+			}
 		}
 
 		*result = reflect.Append(*result, row)
