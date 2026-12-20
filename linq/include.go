@@ -155,9 +155,14 @@ func planInclude(mapping *Mapping, ownerType reflect.Type, fieldName string) (*i
 
 const includeChunkSize = 500
 
-// tracker turns a freshly read row into the pointer that a Session tracks for
-// its key. A query without a Session doesn't have one, and keeps the rows as they are.
-type tracker func(row reflect.Value) (reflect.Value, error)
+// tracker puts the rows that Include loads into a Session. A query without a
+// Session doesn't have one, and keeps the rows as they are.
+type tracker interface {
+	// track turns a freshly read row into the pointer that the Session tracks for its key.
+	track(row reflect.Value) (reflect.Value, error)
+	// loaded tells that Include filled a navigation field of a tracked owner.
+	loaded(owner reflect.Value, fieldName string)
+}
 
 // loadIncludes fills the navigation fields of the owners, a slice of pointers.
 func (db *DB) loadIncludes(ctx context.Context, owners reflect.Value, loads []*includeLoad, track tracker) error {
@@ -219,6 +224,10 @@ func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *in
 		}
 
 		owner.FieldByName(load.field.Name).FieldByName("Rows").Set(rows)
+
+		if track != nil {
+			track.loaded(owners.Index(index), load.field.Name)
+		}
 	}
 
 	return nil
@@ -258,6 +267,10 @@ func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *inc
 			if row, found := byKey[key]; found {
 				owner.FieldByName(load.field.Name).FieldByName("Row").Set(row)
 			}
+		}
+
+		if track != nil {
+			track.loaded(owners.Index(index), load.field.Name)
 		}
 	}
 
@@ -368,7 +381,7 @@ func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType re
 
 		if track != nil {
 			var err error
-			if row, err = track(row); err != nil {
+			if row, err = track.track(row); err != nil {
 				return err
 			}
 		}

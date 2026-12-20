@@ -186,19 +186,9 @@ func (set Set[T]) ToList(ctx context.Context) ([]*T, error) {
 		tracked[index], _ = set.session.trackRead(facts, reflect.ValueOf(&rows[index])).pointer.Interface().(*T)
 	}
 
-	err = set.query.db.loadIncludes(ctx, reflect.ValueOf(tracked), loads, set.session.trackerOf)
+	err = set.query.db.loadIncludes(ctx, reflect.ValueOf(tracked), loads, sessionTracker{set.session})
 
 	return tracked, err
-}
-
-// trackerOf tracks a row that was read for an Include, or returns the pointer that the Session has for its key.
-func (s *Session) trackerOf(row reflect.Value) (reflect.Value, error) {
-	facts, err := s.factsOf(row.Type().Elem())
-	if err != nil {
-		return reflect.Value{}, err
-	}
-
-	return s.trackRead(facts, row).pointer, nil
 }
 
 // First runs the query and returns a pointer to its first row. It returns

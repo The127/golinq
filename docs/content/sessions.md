@@ -52,7 +52,7 @@ err = session.Attach(known)
 
 `Attach` is for an entity that the session didn't read, like one from a cache. Its key, and its version if it has one, have to be the ones of the row. `Remove` attaches an entity that the session doesn't track yet. If you remove an entity that you added and didn't save, the session forgets it.
 
-`SaveChanges` inserts in the order you called `Add`, then updates, then deletes. So add the parents before the children that refer to them. If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
+`SaveChanges` inserts in the order you called `Add`, then updates, then deletes. Parents that a navigation property leads to come before their children, see [relationships](#relationships). Otherwise add the parents before the children that refer to them. If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
 
 Any other key you set yourself before `Add`, like a UUID or a code. `Add` returns an error if such a key is empty.
 
@@ -60,6 +60,25 @@ Any other key you set yourself before `Add`, like a UUID or a code. `Add` return
 document := &Document{ID: uuid.New(), Title: "Plan"}
 err := session.Add(document)
 ```
+
+## Relationships
+
+The session watches the navigation properties of the entities it tracks, like EF Core. You change `Rows` and `Row`, and `SaveChanges` makes the foreign keys follow:
+
+```go
+user, _ := session.Source[User]().Include(func(u User) any { return u.Orders }).First(ctx)
+
+user.Orders.Rows = append(user.Orders.Rows, &Order{Total: 20}) // inserted, with UserID = user.ID
+user.Orders.Rows = user.Orders.Rows[1:]                        // the first order is deleted
+order.User.Row = otherUser                                     // UserID becomes otherUser.ID
+```
+
+- A row that you add to `Rows` is added to the session, and gets the key of its owner. A `Row` that the session doesn't track is added too. If the owner is new as well, `SaveChanges` inserts it first and copies its key in.
+- A row that you move to the `Rows` of another owner gets the key of that owner. It isn't deleted.
+- A row that you remove from `Rows` is deleted if its foreign key can't be NULL, like `UserID int`. If the foreign key is a pointer, like `ClubID *int`, the row stays and the key becomes NULL.
+- If you set `Row` to nil, a pointer foreign key becomes NULL. For a key that can't be NULL, `SaveChanges` returns an error. Remove the row, or set it to another one.
+
+The session compares `Rows` and `Row` with what `Include` loaded, or with what they held when it last looked. A navigation property that you never loaded, and that is empty, changes nothing.
 
 ## Defaults
 
@@ -148,6 +167,6 @@ To run code before, inside or after every `SaveChanges`, like setting `UpdatedAt
 ## What a session doesn't do
 
 - It doesn't track keyless entities, or entities with a composite key. golinq has no composite keys in the mapping yet.
-- It doesn't order inserts by the navigation properties, and it doesn't fill a foreign key from a navigation property. Set the foreign key yourself, after the parent has its key.
+- It doesn't follow a navigation property of a query that didn't go through `session.Source`, because those rows aren't tracked.
 - It can't change a key. If the key of a tracked entity changes, `SaveChanges` returns an error. Remove the entity and add a new one.
 - It isn't safe for concurrent use. Make one session for each unit of work, like a request.
