@@ -17,47 +17,10 @@ import (
 // is what the golinq command compares with the last migration.
 func (db *DB) Snapshot() (migrate.Snapshot, error) {
 	mapping := db.mapping
-	mapping.mu.Lock()
-	roots := slices.Clone(mapping.registered)
-	mapping.mu.Unlock()
 
-	var (
-		entityTypes []reflect.Type
-		collect     func(reflect.Type) error
-	)
-
-	collect = func(entityType reflect.Type) error {
-		if slices.Contains(entityTypes, entityType) {
-			return nil
-		}
-
-		if err := mapping.validate(entityType); err != nil {
-			return err
-		}
-
-		entityTypes = append(entityTypes, entityType)
-		for index := range entityType.NumField() {
-			field := entityType.Field(index)
-			if !field.IsExported() || !fieldIsNavigation(field.Type) {
-				continue
-			}
-
-			target, err := mapping.navigationTarget(entityType, field.Name)
-			if err != nil {
-				return err
-			}
-
-			if err := collect(target); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	}
-	for _, root := range roots {
-		if err := collect(root); err != nil {
-			return migrate.Snapshot{}, err
-		}
+	entityTypes, err := mapping.reachableEntityTypes()
+	if err != nil {
+		return migrate.Snapshot{}, err
 	}
 
 	var snapshot migrate.Snapshot
@@ -87,6 +50,54 @@ func (db *DB) Snapshot() (migrate.Snapshot, error) {
 	snapshot.Normalize()
 
 	return snapshot, nil
+}
+
+// reachableEntityTypes returns the registered entities and the ones their
+// navigation properties lead to, each once, in the order they are found.
+func (mapping *Mapping) reachableEntityTypes() ([]reflect.Type, error) {
+	mapping.mu.Lock()
+	roots := slices.Clone(mapping.registered)
+	mapping.mu.Unlock()
+
+	var entityTypes []reflect.Type
+
+	for _, root := range roots {
+		if err := mapping.collectEntityTypes(root, &entityTypes); err != nil {
+			return nil, err
+		}
+	}
+
+	return entityTypes, nil
+}
+
+func (mapping *Mapping) collectEntityTypes(entityType reflect.Type, entityTypes *[]reflect.Type) error {
+	if slices.Contains(*entityTypes, entityType) {
+		return nil
+	}
+
+	if err := mapping.validate(entityType); err != nil {
+		return err
+	}
+
+	*entityTypes = append(*entityTypes, entityType)
+
+	for index := range entityType.NumField() {
+		field := entityType.Field(index)
+		if !field.IsExported() || !fieldIsNavigation(field.Type) {
+			continue
+		}
+
+		target, err := mapping.navigationTarget(entityType, field.Name)
+		if err != nil {
+			return err
+		}
+
+		if err := mapping.collectEntityTypes(target, entityTypes); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // tableOf describes the columns, the key and the indexes of one entity.
