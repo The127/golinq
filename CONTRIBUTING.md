@@ -2,24 +2,14 @@
 
 Fix a bug or make a small change with a pull request. For a larger change or a new feature, open an issue first so we agree on the approach.
 
-## Set up
-
-First, install [Nix](https://nixos.org/download) with flakes turned on. Then run `nix develop`, or `direnv allow` if you use direnv. The shell has Go, `just`, golangci-lint and the other tools, and it installs a pre-commit hook.
-
-The hook runs `just test`, `just lint`, `just arch` and gitleaks. If it rejects a commit, fix the cause and don't bypass it with `--no-verify`.
-
-Run `just` to list the recipes.
-
-## Make a change
+## Making a change
 
 1. Create a branch.
 2. Make the change. A change in behavior needs tests.
 3. Run `just ci`. It runs every check that CI runs, except `just mutate`.
 4. Open a pull request against `main`.
 
-The tests of the `example` package need the precompiled queries. `just test` runs them with the `golinq` command. Plain `go test ./...` fails in `example` and `example/shop`.
-
-`arch-go.yml` says which packages may import which. If you add a package, add its rule in the same commit.
+The [development page](docs/content/development.md) explains the dev shell, the checks, the tests and how to write the documentation. Change the documentation in the same pull request as the change it describes.
 
 ## Commits and pull request titles
 
