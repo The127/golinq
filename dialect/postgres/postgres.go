@@ -26,6 +26,11 @@ func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " 
 // Concat joins two texts with ||.
 func (Dialect) Concat(left, right string) string { return "(" + left + " || " + right + ")" }
 
+// Returning is the clause that makes an INSERT return the generated key.
+func (dialect Dialect) Returning(column string) string {
+	return " RETURNING " + dialect.QuoteIdentifier(column)
+}
+
 // Paging writes LIMIT and OFFSET.
 func (Dialect) Paging(take, skip *int) string {
 	var clause string

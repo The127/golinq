@@ -1,0 +1,651 @@
+package linq_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"testing"
+
+	"golinq/dialect/mysql"
+	"golinq/dialect/postgres"
+	"golinq/internal/dbtest"
+	"golinq/linq"
+)
+
+type account struct {
+	ID      int
+	Owner   string
+	Balance int
+	Note    *string
+	Version int `db:",version"`
+}
+
+type tag struct {
+	ID    int
+	Label string
+}
+
+type stockLevel struct {
+	Warehouse string
+	Quantity  int
+}
+
+func (stockLevel) Keyless() {}
+
+var sessionSchemas = map[string][]string{
+	"postgres": {
+		`CREATE TABLE accounts (id serial PRIMARY KEY, owner text NOT NULL, balance int NOT NULL, note text, version int NOT NULL)`,
+		`CREATE TABLE tags (id serial PRIMARY KEY, label text NOT NULL)`,
+		`CREATE TABLE stock_levels (warehouse text NOT NULL, quantity int NOT NULL)`,
+	},
+	"mysql": {
+		`CREATE TABLE accounts (id int AUTO_INCREMENT PRIMARY KEY, owner varchar(255) NOT NULL, balance int NOT NULL, note varchar(255) NULL, version int NOT NULL)`,
+		`CREATE TABLE tags (id int AUTO_INCREMENT PRIMARY KEY, label varchar(255) NOT NULL)`,
+		`CREATE TABLE stock_levels (warehouse varchar(255) NOT NULL, quantity int NOT NULL)`,
+	},
+}
+
+var sessionDialects = map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}}
+
+// onEveryDatabase runs the test against each configured database, with two
+// accounts: ann (id 1, balance 100, no note) and bob (id 2, balance 50, note "vip"), and one tag.
+func onEveryDatabase(t *testing.T, test func(t *testing.T, db *linq.DB, conn *sql.DB)) {
+	t.Helper()
+
+	for _, provider := range dbtest.Providers {
+		t.Run(provider, func(t *testing.T) {
+			conn := dbtest.Isolated(t, provider, "linq_session").Open(t)
+
+			for _, statement := range append(sessionSchemas[provider],
+				`INSERT INTO accounts (owner, balance, note, version) VALUES ('ann', 100, NULL, 1), ('bob', 50, 'vip', 1)`,
+				`INSERT INTO tags (label) VALUES ('red')`,
+			) {
+				if _, err := conn.Exec(statement); err != nil {
+					t.Fatalf("%s: %v", statement, err)
+				}
+			}
+
+			test(t, linq.Open(conn, sessionDialects[provider]), conn)
+		})
+	}
+}
+
+type accountRow struct {
+	Owner   string
+	Balance int
+	Note    *string
+	Version int
+}
+
+func readAccount(t *testing.T, conn *sql.DB, id int) (accountRow, bool) {
+	t.Helper()
+
+	var row accountRow
+
+	err := conn.QueryRow(`SELECT owner, balance, note, version FROM accounts WHERE id = `+strconv.Itoa(id)).Scan(&row.Owner, &row.Balance, &row.Note, &row.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, false
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return row, true
+}
+
+func loadAccounts(t *testing.T, db *linq.DB, session *linq.Session) map[string]*account {
+	t.Helper()
+
+	loaded, err := session.Load(context.Background(), db.Source[account]())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byOwner := map[string]*account{}
+	for _, loaded := range loaded {
+		byOwner[loaded.Owner] = loaded
+	}
+
+	return byOwner
+}
+
+func TestLoadReturnsTheSamePointerForTheSameRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		first := loadAccounts(t, db, session)
+
+		// act
+		second, err := session.Load(context.Background(), db.Source[account]().Where(func(a account) bool { return a.Owner == "ann" }))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// assert
+		if len(second) != 1 || second[0] != first["ann"] {
+			t.Errorf("got %p, want the pointer %p that the first query returned", second[0], first["ann"])
+		}
+	})
+}
+
+func TestLoadDoesNotShareRowsBetweenSessions(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		first := loadAccounts(t, db, db.NewSession())
+		second := loadAccounts(t, db, db.NewSession())
+
+		// assert
+		if first["ann"] == second["ann"] {
+			t.Error("two sessions returned the same pointer")
+		}
+	})
+}
+
+func TestSaveChangesWritesOnlyTheChangedColumnsAndRaisesTheVersion(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		ann := loadAccounts(t, db, session)["ann"]
+		if _, err := conn.Exec(`UPDATE accounts SET owner = 'changed elsewhere' WHERE id = 1`); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		ann.Balance = 120
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		row, _ := readAccount(t, conn, 1)
+		if row.Balance != 120 || row.Version != 2 {
+			t.Errorf("got balance %d and version %d, want 120 and 2", row.Balance, row.Version)
+		}
+
+		if row.Owner != "changed elsewhere" {
+			t.Errorf("got owner %q, the unchanged column must not be written back", row.Owner)
+		}
+
+		if ann.Version != 2 {
+			t.Errorf("got version %d in memory, want 2", ann.Version)
+		}
+	})
+}
+
+func TestSaveChangesWithoutChangesWritesNothing(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		loadAccounts(t, db, session)
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if row, _ := readAccount(t, conn, 1); row.Version != 1 {
+			t.Errorf("got version %d, want 1", row.Version)
+		}
+	})
+}
+
+func TestSaveChangesTwiceKeepsTrackingTheNewValues(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		ann := loadAccounts(t, db, session)["ann"]
+		ann.Balance = 1
+		if err := session.SaveChanges(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		ann.Balance = 2
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if row, _ := readAccount(t, conn, 1); row.Balance != 2 || row.Version != 3 {
+			t.Errorf("got balance %d and version %d, want 2 and 3", row.Balance, row.Version)
+		}
+	})
+}
+
+func TestSaveChangesSeesAChangeMadeThroughAPointerField(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		accounts := loadAccounts(t, db, session)
+
+		// act
+		*accounts["bob"].Note = "gold"
+		note := "new"
+		accounts["ann"].Note = &note
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		bob, _ := readAccount(t, conn, 2)
+		ann, _ := readAccount(t, conn, 1)
+		if bob.Note == nil || *bob.Note != "gold" {
+			t.Errorf("bob: got note %v, want gold", bob.Note)
+		}
+
+		if ann.Note == nil || *ann.Note != "new" {
+			t.Errorf("ann: got note %v, want new", ann.Note)
+		}
+	})
+}
+
+func TestSaveChangesWritesANilPointerAsNull(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		bob := loadAccounts(t, db, session)["bob"]
+
+		// act
+		bob.Note = nil
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if row, _ := readAccount(t, conn, 2); row.Note != nil {
+			t.Errorf("got note %q, want NULL", *row.Note)
+		}
+	})
+}
+
+func TestAddInsertsTheRowAndSetsTheKeyAndTheVersion(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &account{Owner: "cid", Balance: 7}
+
+		// act
+		if err := session.Add(created); err != nil {
+			t.Fatal(err)
+		}
+
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if created.ID != 3 || created.Version != 1 {
+			t.Errorf("got id %d and version %d, want 3 and 1", created.ID, created.Version)
+		}
+
+		var owner string
+		if err := conn.QueryRow(`SELECT owner FROM accounts WHERE id = 3`).Scan(&owner); err != nil || owner != "cid" {
+			t.Errorf("got %q and %v, want the new row", owner, err)
+		}
+
+		created.Balance = 8
+		if err := session.SaveChanges(context.Background()); err != nil || created.Version != 2 {
+			t.Errorf("got version %d and %v, want an update that makes it 2", created.Version, err)
+		}
+	})
+}
+
+func TestAddedRowIsFoundByTheNextLoadAsTheSamePointer(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &account{Owner: "cid"}
+		if err := session.Add(created); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := session.SaveChanges(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		accounts := loadAccounts(t, db, session)
+
+		// assert
+		if accounts["cid"] != created {
+			t.Errorf("got %p, want %p", accounts["cid"], created)
+		}
+	})
+}
+
+func TestRemoveDeletesTheRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		bob := loadAccounts(t, db, session)["bob"]
+
+		// act
+		if err := session.Remove(bob); err != nil {
+			t.Fatal(err)
+		}
+
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, found := readAccount(t, conn, 2); found {
+			t.Error("the row is still there")
+		}
+	})
+}
+
+func TestAddThenRemoveBeforeSavingWritesNothing(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		created := &account{Owner: "cid"}
+		_ = session.Add(created)
+
+		// act
+		_ = session.Remove(created)
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var count int
+		if err := conn.QueryRow(`SELECT COUNT(*) FROM accounts`).Scan(&count); err != nil || count != 2 {
+			t.Errorf("got %d rows and %v, want 2", count, err)
+		}
+	})
+}
+
+func TestAttachTracksAnEntityThatTheSessionDidNotRead(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		known := &account{ID: 1, Owner: "ann", Balance: 100, Version: 1}
+		if err := session.Attach(known); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		known.Balance = 90
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if row, _ := readAccount(t, conn, 1); row.Balance != 90 || row.Version != 2 {
+			t.Errorf("got balance %d and version %d, want 90 and 2", row.Balance, row.Version)
+		}
+	})
+}
+
+func TestUpdateOfARowThatSomeoneChangedFails(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		first, second := db.NewSession(), db.NewSession()
+		firstAnn, secondAnn := loadAccounts(t, db, first)["ann"], loadAccounts(t, db, second)["ann"]
+		firstAnn.Balance = 1
+		if err := first.SaveChanges(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		secondAnn.Balance = 2
+		err := second.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrConcurrencyConflict) {
+			t.Fatalf("got %v, want a concurrency conflict", err)
+		}
+
+		var conflict *linq.ConcurrencyError
+		if !errors.As(err, &conflict) || conflict.Entity != "account" || conflict.Key != 1 {
+			t.Errorf("got %+v, want the entity account with the key 1", conflict)
+		}
+
+		if row, _ := readAccount(t, conn, 1); row.Balance != 1 || row.Version != 2 {
+			t.Errorf("got balance %d and version %d, want the first session's 1 and 2", row.Balance, row.Version)
+		}
+
+		if secondAnn.Version != 1 {
+			t.Errorf("got version %d in memory, a failed save must not change it", secondAnn.Version)
+		}
+	})
+}
+
+func TestDeleteOfARowThatSomeoneChangedFails(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		first, second := db.NewSession(), db.NewSession()
+		firstAnn, secondAnn := loadAccounts(t, db, first)["ann"], loadAccounts(t, db, second)["ann"]
+		firstAnn.Balance = 1
+		if err := first.SaveChanges(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		_ = second.Remove(secondAnn)
+		err := second.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrConcurrencyConflict) {
+			t.Fatalf("got %v, want a concurrency conflict", err)
+		}
+
+		if _, found := readAccount(t, conn, 1); !found {
+			t.Error("the row was deleted although it had changed")
+		}
+	})
+}
+
+func TestUpdateOfADeletedRowFails(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		ann := loadAccounts(t, db, session)["ann"]
+		if _, err := conn.Exec(`DELETE FROM accounts WHERE id = 1`); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		ann.Balance = 5
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrConcurrencyConflict) {
+			t.Errorf("got %v, want a concurrency conflict", err)
+		}
+	})
+}
+
+func TestEntityWithoutVersionFailsWhenItsRowIsGone(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		tags, err := session.Load(context.Background(), db.Source[tag]())
+		if err != nil || len(tags) != 1 {
+			t.Fatalf("got %v and %v", tags, err)
+		}
+
+		if _, err := conn.Exec(`DELETE FROM tags`); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		tags[0].Label = "blue"
+		err = session.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrConcurrencyConflict) {
+			t.Errorf("got %v, want a concurrency conflict", err)
+		}
+	})
+}
+
+func TestEntityWithoutVersionIsUpdatedByItsKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		tags, _ := session.Load(context.Background(), db.Source[tag]())
+
+		// act
+		tags[0].Label = "blue"
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		var label string
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := conn.QueryRow(`SELECT label FROM tags`).Scan(&label); err != nil || label != "blue" {
+			t.Errorf("got %q and %v, want blue", label, err)
+		}
+	})
+}
+
+func TestFailedSaveChangesRollsBackEveryChange(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		accounts := loadAccounts(t, db, session)
+		if _, err := conn.Exec(`UPDATE accounts SET version = 2 WHERE id = 2`); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		accounts["ann"].Balance = 1
+		accounts["bob"].Balance = 2
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if !errors.Is(err, linq.ErrConcurrencyConflict) {
+			t.Fatalf("got %v, want a concurrency conflict", err)
+		}
+
+		if row, _ := readAccount(t, conn, 1); row.Balance != 100 || row.Version != 1 {
+			t.Errorf("ann: got balance %d and version %d, want the old 100 and 1", row.Balance, row.Version)
+		}
+	})
+}
+
+func TestLoadRefusesAnEntityWithoutKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		_, err := db.NewSession().Load(context.Background(), db.Source[stockLevel]())
+
+		// assert
+		if err == nil {
+			t.Error("a keyless entity can't be tracked, but Load returned no error")
+		}
+	})
+}
+
+func TestLoadKeepsTheChangesYouMadeToATrackedRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		ann := loadAccounts(t, db, session)["ann"]
+		ann.Balance = 7
+
+		// act
+		again := loadAccounts(t, db, session)["ann"]
+
+		// assert
+		if again != ann || again.Balance != 7 {
+			t.Errorf("got %p with balance %d, want %p with the unsaved 7", again, again.Balance, ann)
+		}
+	})
+}
+
+func TestSaveChangesRefusesAChangedKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		ann := loadAccounts(t, db, session)["ann"]
+
+		// act
+		ann.ID = 99
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err == nil {
+			t.Error("a changed key must be refused")
+		}
+
+		if _, found := readAccount(t, conn, 1); !found {
+			t.Error("the row of the old key is gone")
+		}
+	})
+}
+
+func TestRemoveOfAnUntrackedEntityDeletesItsRow(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		session := db.NewSession()
+
+		// act
+		if err := session.Remove(&account{ID: 1, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, found := readAccount(t, conn, 1); found {
+			t.Error("the row is still there")
+		}
+	})
+}
+
+func TestAttachRefusesAnEntityWithoutKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		err := db.NewSession().Attach(&account{Owner: "nobody"})
+
+		// assert
+		if err == nil {
+			t.Error("an attached entity needs its key")
+		}
+	})
+}
+
+func TestAttachRefusesASecondEntityWithTheSameKey(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		session := db.NewSession()
+		loadAccounts(t, db, session)
+
+		// act
+		err := session.Attach(&account{ID: 1, Version: 1})
+
+		// assert
+		if err == nil {
+			t.Error("two instances of one row must not be tracked")
+		}
+	})
+}
