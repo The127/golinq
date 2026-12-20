@@ -22,7 +22,7 @@ var stringFunctions = map[string]string{
 	"ToLower": "FuncToLower", "ToUpper": "FuncToUpper",
 }
 
-// subqueryKinds maps the terminal methods of linq.Query and linq.Projected inside a lambda to constants of package linq.
+// subqueryKinds maps the terminal methods of linq.Query inside a lambda to constants of package linq.
 var subqueryKinds = map[string]string{
 	"Any": "SubAny", "Count": "SubCount", "Sum": "SubSum", "Avg": "SubAvg", "Min": "SubMin", "Max": "SubMax", "Contains": "SubIn",
 }
@@ -180,7 +180,7 @@ func (t *translator) linqFunction(call *ast.CallExpr) *types.Func {
 	return calledLinqFunction(t.info, call)
 }
 
-// isSubqueryCall tells whether a call is a method of Query, Projected or DB,
+// isSubqueryCall tells whether a call is a method of Query or DB,
 // which inside a lambda make up a subquery.
 func (t *translator) isSubqueryCall(call *ast.CallExpr) bool {
 	function := t.linqFunction(call)
@@ -189,7 +189,7 @@ func (t *translator) isSubqueryCall(call *ast.CallExpr) bool {
 	}
 
 	switch receiverName(function) {
-	case "Query", "Projected", "DB", "OneToMany":
+	case "Query", "DB", "OneToMany":
 		return true
 	}
 
@@ -487,7 +487,7 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 	kind, isTerminal := subqueryKinds[function.Name()]
 
 	terminalReceiver := receiverName(function)
-	if !isTerminal || (terminalReceiver != "Query" && terminalReceiver != "Projected" && terminalReceiver != "OneToMany") {
+	if !isTerminal || (terminalReceiver != "Query" && terminalReceiver != "OneToMany") {
 		return "", t.errorf(call, "%s can't be used inside a lambda, a subquery ends with Any, Count, Sum, Avg, Min, Max or Select(...).Contains", function.Name())
 	}
 

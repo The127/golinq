@@ -108,7 +108,7 @@ func (set Set[T]) Exists(ctx context.Context) (bool, error) { return set.query.E
 
 // SumOf adds up the selected values. See Query.SumOf.
 func (set Set[T]) SumOf[V Number](ctx context.Context, _ func(T) V) (V, error) {
-	total, err := aggregate[T, V](ctx, set.query, "SUM", set.query.nextLambda())
+	total, err := aggregate[V](ctx, set.query.queryState, "SUM", set.query.nextLambda())
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil
 	}
@@ -118,22 +118,26 @@ func (set Set[T]) SumOf[V Number](ctx context.Context, _ func(T) V) (V, error) {
 
 // AvgOf returns the average of the selected values. See Query.AvgOf.
 func (set Set[T]) AvgOf[V Number](ctx context.Context, _ func(T) V) (float64, error) {
-	return aggregate[T, float64](ctx, set.query, "AVG", set.query.nextLambda())
+	return aggregate[float64](ctx, set.query.queryState, "AVG", set.query.nextLambda())
 }
 
 // MinOf returns the smallest selected value. See Query.MinOf.
 func (set Set[T]) MinOf[V any](ctx context.Context, _ func(T) V) (V, error) {
-	return aggregate[T, V](ctx, set.query, "MIN", set.query.nextLambda())
+	return aggregate[V](ctx, set.query.queryState, "MIN", set.query.nextLambda())
 }
 
 // MaxOf returns the largest selected value. See Query.MaxOf.
 func (set Set[T]) MaxOf[V any](ctx context.Context, _ func(T) V) (V, error) {
-	return aggregate[T, V](ctx, set.query, "MAX", set.query.nextLambda())
+	return aggregate[V](ctx, set.query.queryState, "MAX", set.query.nextLambda())
 }
 
 // Select maps each row to R. The result is read only, so nothing is tracked. See Query.Select.
-func (set Set[T]) Select[R any](_ func(T) R) Projected[R] {
-	return Projected[R]{queryState: set.query.queryState, projection: set.query.nextLambda()}
+func (set Set[T]) Select[R any](_ func(T) R) Query[R] {
+	taken := set.query.nextLambda()
+	state := set.query.over().queryState
+	state.projection = &taken
+
+	return Query[R]{queryState: state}
 }
 
 // GroupBy puts the rows that have the same key in a group. See Query.GroupBy.

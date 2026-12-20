@@ -48,6 +48,9 @@ type Grouped[K, T any] struct {
 // the SQL, because the database only treats the key in the column list and in
 // GROUP BY as one expression if they are not arguments.
 func (q Query[T]) GroupBy[K any](_ func(T) K) Grouped[K, T] {
+	keyBody := q.nextLambda()
+	q = q.over()
+
 	grouped := Grouped[K, T]{queryState: q.queryState}
 	if len(q.orders) > 0 || q.skip != nil || q.take != nil {
 		// The sort and the paging of rows before the grouping would be lost or
@@ -55,7 +58,6 @@ func (q Query[T]) GroupBy[K any](_ func(T) K) Grouped[K, T] {
 		grouped.problem = "OrderBy, Skip and Take must come after GroupBy, where they sort and page the groups"
 	}
 
-	keyBody := q.nextLambda()
 	grouped.groupKey = &keyBody
 
 	return grouped
@@ -124,7 +126,10 @@ func (g *Grouped[K, T]) nextLambda() bound {
 
 // Select maps each group to R. Like Query.Select, the function returns a struct
 // literal with keyed fields, or a single value.
-func (g Grouped[K, T]) Select[R any](projection func(Group[K, T]) R) Projected[R] {
+func (g Grouped[K, T]) Select[R any](_ func(Group[K, T]) R) Query[R] {
 	taken := g.nextLambda()
-	return Projected[R]{queryState: g.queryState, projection: taken}
+	state := g.queryState
+	state.projection = &taken
+
+	return Query[R]{queryState: state}
 }

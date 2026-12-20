@@ -62,6 +62,10 @@ func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable 
 		spec.problem = "the inner query of a join can only have Where. Put OrderBy, Skip and Take after the join"
 	}
 
+	if inner.readsColumns() || state.readsColumns() {
+		state.problem = "a join can't have a query after Select on either side yet. Join the entities, and Select after the Join"
+	}
+
 	state.joins = append(slices.Clone(state.joins), spec)
 	state.entityType = shape
 

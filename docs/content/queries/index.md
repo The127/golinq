@@ -47,6 +47,31 @@ ages, err := db.Source[User]().
 
 `Select(...).Distinct()` drops the rows that repeat and becomes `SELECT DISTINCT`. Note that PostgreSQL only accepts a sort by something that is selected.
 
+### Going on after Select
+
+`Select` returns a `Query` of the struct that you selected, so it goes on like any other query. `Where`, `OrderBy`, `ThenBy`, `Skip`, `Take`, `First`, `CountRows`, `Exists`, the aggregates, `GroupBy` and another `Select` read the fields of that struct:
+
+```go
+type Spent struct{ UserID, Total int }
+
+big, err := db.Source[Order]().
+	GroupBy(func(o Order) int { return o.UserID }).
+	Select(func(g linq.Group[int, Order]) Spent {
+		return Spent{UserID: g.Key, Total: g.Sum(func(o Order) int { return o.Total })}
+	}).
+	Where(func(s Spent) bool { return s.Total > 100 }).
+	OrderByDescending(func(s Spent) any { return s.Total }).
+	ToList(ctx)
+```
+
+golinq writes the `Select` as a subquery in `FROM` and puts the rest around it, so a condition on a computed column or an aggregate works:
+
+```sql
+SELECT t0."UserID", t0."Total" FROM (SELECT t0."user_id" AS "UserID", SUM(t0."total") AS "Total" FROM "orders" AS t0 GROUP BY t0."user_id") AS t0 WHERE (t0."Total" > $1) ORDER BY t0."Total" DESC
+```
+
+Note that this needs a `Select` of a struct with keyed fields, because the columns of the subquery need names. After a `Select` of a single value, only `Distinct` and the read work. A sort that you wrote before the `Select` isn't promised to last, so sort after it. A `Join` can't take a query after `Select` yet, so join the entities and `Select` after the `Join`.
+
 ## What you can use in a lambda
 
 - Comparisons, `&&`, `||`, `!`, arithmetic and string `+`. Dividing integers drops the fraction on both databases, like Go does

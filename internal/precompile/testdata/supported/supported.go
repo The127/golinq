@@ -37,7 +37,7 @@ func Predicate(q linq.Query[User], minAge int) linq.Query[User] {
 	return q.Where(func(u User) bool { return u.Age >= minAge+1 && u.Email != nil })
 }
 
-func Concatenation(q linq.Query[User]) linq.Projected[string] {
+func Concatenation(q linq.Query[User]) linq.Query[string] {
 	return q.Select(func(u User) string { return u.Name + "!" })
 }
 
@@ -78,13 +78,13 @@ func UsingPredicate(q linq.Query[User], adults linq.Predicate[User]) linq.Query[
 	return q.Where(adults)
 }
 
-func Joining(db *linq.DB, q linq.Query[Account]) linq.Projected[int] {
+func Joining(db *linq.DB, q linq.Query[Account]) linq.Query[int] {
 	return linq.Join(q, db.Source[Order](), func(a Account) int { return a.ID }, func(o Order) int { return o.UserID }).
 		Where(func(p linq.Pair[Account, Order]) bool { return p.Right.Total > p.Left.ID }).
 		Select(func(p linq.Pair[Account, Order]) int { return p.Right.Total })
 }
 
-func LeftJoining(db *linq.DB, q linq.Query[Account]) linq.Projected[*int] {
+func LeftJoining(db *linq.DB, q linq.Query[Account]) linq.Query[*int] {
 	return linq.LeftJoin(q, db.Source[Order](), func(a Account) int { return a.ID }, func(o Order) int { return o.UserID }).
 		Where(func(p linq.Pair[Account, *Order]) bool { return p.Right != nil }).
 		Select(func(p linq.Pair[Account, *Order]) *int { return &p.Right.Total })

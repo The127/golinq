@@ -38,7 +38,7 @@ type order struct {
 	descending bool
 }
 
-// queryState is what Query and Projected share. Methods copy it, so a query
+// queryState is what the types of a query share. Methods copy it, so a query
 // value can be reused.
 type queryState struct {
 	db         *DB
@@ -57,6 +57,29 @@ type queryState struct {
 	distinct bool
 	// problem is something the query asked for that can't work. The statement reports it.
 	problem string
+	// derived is set when the query reads the result of another query, like
+	// after Select, and its FROM is that query as a derived table.
+	derived *derivation
+	// projection is what Select picks. A query with one reads columns of its
+	// table for the values that it returns. The calls after the Select don't
+	// change it, they wrap it in a derived table first, see over.
+	projection *bound
+}
+
+func (state queryState) derivedEntity() *EntityMap {
+	if state.derived == nil {
+		return nil
+	}
+
+	return state.derived.entity
+}
+
+// derivation is the query that a query after Select reads from. The columns of
+// its derived table are named like the fields of the projected struct.
+type derivation struct {
+	inner      queryState
+	selectList func(*renderer) (string, error)
+	entity     *EntityMap
 }
 
 // joinSpec is one JOIN of a query, from Join or LeftJoin.
@@ -165,6 +188,7 @@ func (q Query[T]) Where[P ~func(T) bool | Predicate[T]](predicate P) Query[T] {
 		condition = q.nextLambda()
 	}
 
+	q = q.over()
 	q.wheres = append(slices.Clone(q.wheres), condition)
 
 	return q
@@ -172,37 +196,53 @@ func (q Query[T]) Where[P ~func(T) bool | Predicate[T]](predicate P) Query[T] {
 
 // OrderBy replaces the sort order. Use ThenBy to add more keys.
 func (q Query[T]) OrderBy(key func(T) any) Query[T] {
-	q.orders = []order{{key: q.nextLambda()}}
+	taken := q.nextLambda()
+	q = q.over()
+	q.orders = []order{{key: taken}}
+
 	return q
 }
 
 // OrderByDescending sorts the rows from the highest to the lowest key.
 func (q Query[T]) OrderByDescending(key func(T) any) Query[T] {
-	q.orders = []order{{key: q.nextLambda(), descending: true}}
+	taken := q.nextLambda()
+	q = q.over()
+	q.orders = []order{{key: taken, descending: true}}
+
 	return q
 }
 
 // ThenBy sorts the rows that are equal so far by one more key.
 func (q Query[T]) ThenBy(key func(T) any) Query[T] {
-	q.orders = append(slices.Clone(q.orders), order{key: q.nextLambda()})
+	taken := q.nextLambda()
+	q = q.over()
+	q.orders = append(slices.Clone(q.orders), order{key: taken})
+
 	return q
 }
 
 // ThenByDescending sorts the rows that are equal so far by one more key, from the highest to the lowest.
 func (q Query[T]) ThenByDescending(key func(T) any) Query[T] {
-	q.orders = append(slices.Clone(q.orders), order{key: q.nextLambda(), descending: true})
+	taken := q.nextLambda()
+	q = q.over()
+	q.orders = append(slices.Clone(q.orders), order{key: taken, descending: true})
+
 	return q
 }
 
 // Skip leaves out the first count rows.
 func (q Query[T]) Skip(count int) Query[T] {
+	q = q.over()
 	q.skip = &count
+
 	return q
 }
 
 // Take keeps the first count rows.
 func (q Query[T]) Take(count int) Query[T] {
+	q = q.over()
 	q.take = &count
+
 	return q
 }
 
@@ -213,6 +253,10 @@ func (q Query[T]) ToSQL() (string, []any, error) {
 
 // ToList runs the query and returns its rows.
 func (q Query[T]) ToList(ctx context.Context) ([]T, error) {
+	if q.readsColumns() {
+		return q.listColumns(ctx)
+	}
+
 	if _, _, isPair := pairTypes(q.entityType); isPair {
 		return nil, errors.New("linq: a query of joined rows can't be read as it is, pick the columns you need with Select")
 	}
@@ -261,7 +305,7 @@ func (q Query[T]) First(ctx context.Context) (T, error) {
 }
 
 // CountRows runs SELECT COUNT(*) and ignores ordering and paging.
-func (q Query[T]) CountRows(ctx context.Context) (int, error) { return q.countRows(ctx) }
+func (q Query[T]) CountRows(ctx context.Context) (int, error) { return q.over().countRows(ctx) }
 
 func (state queryState) countRows(ctx context.Context) (int, error) {
 	counting := state
@@ -280,8 +324,10 @@ func (state queryState) countRows(ctx context.Context) (int, error) {
 }
 
 // Exists reports whether the query has at least one row.
-func (q Query[T]) Exists(ctx context.Context) (bool, error) {
-	probing := q
+func (q Query[T]) Exists(ctx context.Context) (bool, error) { return q.exists(ctx) }
+
+func (state queryState) exists(ctx context.Context) (bool, error) {
+	probing := state
 	probing.orders, probing.skip = nil, nil
 	one := 1
 	probing.take = &one
@@ -291,7 +337,7 @@ func (q Query[T]) Exists(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	rows, err := q.db.conn.QueryContext(ctx, statement, args...)
+	rows, err := state.db.conn.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return false, err
 	}
@@ -305,7 +351,9 @@ func (q Query[T]) Exists(ctx context.Context) (bool, error) {
 // SumOf adds up the selected values. It is zero when there are no rows.
 // Like CountRows, it ignores ordering and paging.
 func (q Query[T]) SumOf[V Number](ctx context.Context, _ func(T) V) (V, error) {
-	total, err := aggregate[T, V](ctx, q, "SUM", q.nextLambda())
+	selector := q.nextLambda()
+
+	total, err := aggregate[V](ctx, q.over().queryState, "SUM", selector)
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil
 	}
@@ -316,23 +364,29 @@ func (q Query[T]) SumOf[V Number](ctx context.Context, _ func(T) V) (V, error) {
 // AvgOf returns the average of the selected values, or ErrNotFound if there are no rows.
 // The average of integers is a float64, because the database does not round it.
 func (q Query[T]) AvgOf[V Number](ctx context.Context, _ func(T) V) (float64, error) {
-	return aggregate[T, float64](ctx, q, "AVG", q.nextLambda())
+	selector := q.nextLambda()
+
+	return aggregate[float64](ctx, q.over().queryState, "AVG", selector)
 }
 
 // MinOf returns the smallest selected value, or ErrNotFound if there are no rows.
 func (q Query[T]) MinOf[V any](ctx context.Context, _ func(T) V) (V, error) {
-	return aggregate[T, V](ctx, q, "MIN", q.nextLambda())
+	selector := q.nextLambda()
+
+	return aggregate[V](ctx, q.over().queryState, "MIN", selector)
 }
 
 // MaxOf returns the largest selected value, or ErrNotFound if there are no rows.
 func (q Query[T]) MaxOf[V any](ctx context.Context, _ func(T) V) (V, error) {
-	return aggregate[T, V](ctx, q, "MAX", q.nextLambda())
+	selector := q.nextLambda()
+
+	return aggregate[V](ctx, q.over().queryState, "MAX", selector)
 }
 
-func aggregate[T, V any](ctx context.Context, q Query[T], function string, selector bound) (V, error) {
+func aggregate[V any](ctx context.Context, state queryState, function string, selector bound) (V, error) {
 	var none V
 
-	aggregating := q
+	aggregating := state
 	aggregating.orders, aggregating.skip, aggregating.take = nil, nil, nil
 
 	statement, args, err := aggregating.sqlFor(func(r *renderer) (string, error) {
@@ -345,7 +399,7 @@ func aggregate[T, V any](ctx context.Context, q Query[T], function string, selec
 
 	// The aggregate of no rows is NULL.
 	var result sql.Null[V]
-	if err := q.db.conn.QueryRowContext(ctx, statement, args...).Scan(&result); err != nil {
+	if err := state.db.conn.QueryRowContext(ctx, statement, args...).Scan(&result); err != nil {
 		return none, err
 	}
 
@@ -356,38 +410,38 @@ func aggregate[T, V any](ctx context.Context, q Query[T], function string, selec
 	return result.V, nil
 }
 
-// Projected is a query after Select. It can only be read.
-type Projected[R any] struct {
-	queryState
-	projection bound
-}
-
 // Select maps each row to R. The lambda must return a struct literal with
-// keyed fields, or a single value.
-func (q Query[T]) Select[R any](projection func(T) R) Projected[R] {
-	return Projected[R]{queryState: q.queryState, projection: q.nextLambda()}
+// keyed fields, or a single value. The result is a query of R, so it goes on
+// like any other: Where, OrderBy, Skip, Take, Select and the rest read the
+// fields of R. golinq writes the Select as a subquery in FROM, see over.
+func (q Query[T]) Select[R any](_ func(T) R) Query[R] {
+	taken := q.nextLambda()
+	q = q.over()
+	q.projection = &taken
+
+	return Query[R]{queryState: q.queryState}
 }
 
 // Distinct drops the rows that repeat. Note that Postgres only allows a sort by
 // something that is selected, so sort by the selected value, or not at all.
-func (p Projected[R]) Distinct() Projected[R] {
-	p.distinct = true
-	return p
+func (q Query[T]) Distinct() Query[T] {
+	q.distinct = true
+	return q
 }
 
-// ToSQL returns the SQL and the arguments of the query.
-func (p Projected[R]) ToSQL() (string, []any, error) {
-	return p.sqlFor(p.selectList)
-}
-
-func (p Projected[R]) selectList(r *renderer) (string, error) {
-	items := projectionItems(p.projection.body)
-
+// projectionList writes what Select picks. A derived table needs a name for each column.
+func (state queryState) projectionList(r *renderer, named bool) (string, error) {
+	items := projectionItems(state.projection.body)
 	rendered := make([]string, len(items))
+
 	for index, item := range items {
-		value, err := r.renderBody(bound{body: item.Value, args: p.projection.args, rowType: p.projection.rowType})
+		value, err := r.renderBody(bound{body: item.Value, args: state.projection.args, rowType: state.projection.rowType})
 		if err != nil {
 			return "", err
+		}
+
+		if named {
+			value += " AS " + r.quote(item.Field)
 		}
 
 		rendered[index] = value
@@ -396,20 +450,37 @@ func (p Projected[R]) selectList(r *renderer) (string, error) {
 	return strings.Join(rendered, ", "), nil
 }
 
-// ToList runs the query and returns the projected values.
-func (p Projected[R]) ToList(ctx context.Context) ([]R, error) {
-	if len(p.includes) > 0 {
+// readsColumns tells whether the query reads columns that are not the ones of its entity: after Select, or from a derived table.
+func (state queryState) readsColumns() bool { return state.projection != nil || state.derived != nil }
+
+// items are what a query after Select returns, in the order of the columns.
+func (state queryState) items() []ProjectionItem {
+	if state.projection != nil {
+		return projectionItems(state.projection.body)
+	}
+
+	items := make([]ProjectionItem, len(state.derived.entity.Fields))
+	for index, field := range state.derived.entity.Fields {
+		items[index] = ProjectionItem{Field: field.Name}
+	}
+
+	return items
+}
+
+// listColumns runs a query after Select and returns the values that it picks.
+func (q Query[T]) listColumns(ctx context.Context) ([]T, error) {
+	if len(q.includes) > 0 {
 		return nil, errors.New("linq: Include loads the rows of a query, and Select picks columns instead. Drop one of them, or Select the related column with a reference like o.User.Row.Name")
 	}
 
-	statement, args, err := p.ToSQL()
+	statement, args, err := q.ToSQL()
 	if err != nil {
 		return nil, err
 	}
 
-	items := projectionItems(p.projection.body)
+	items := q.items()
 
-	return scanAll(ctx, p.db, statement, args, func(row *R) []any {
+	return scanAll(ctx, q.db, statement, args, func(row *T) []any {
 		if items[0].Field == "" {
 			return []any{row}
 		}
@@ -419,7 +490,7 @@ func (p Projected[R]) ToList(ctx context.Context) ([]R, error) {
 			destinations[index] = reflect.ValueOf(row).Elem().FieldByName(item.Field).Addr().Interface()
 		}
 
-		return destinationsFor(p.db.dialect, destinations)
+		return destinationsFor(q.db.dialect, destinations)
 	})
 }
 
@@ -433,13 +504,31 @@ func projectionItems(body Node) []ProjectionItem {
 
 // sqlFor builds the statement. A nil selectList selects every mapped column.
 func (state queryState) sqlFor(selectList func(*renderer) (string, error)) (string, []any, error) {
-	for _, entityType := range leafTypes(state.entityType) {
-		if err := state.db.mapping.validate(entityType); err != nil {
-			return "", nil, err
-		}
+	return state.build(nil, selectList)
+}
+
+// build writes the statement. The arguments of the statement that comes before
+// in the SQL text are given, because positional markers number them in the order of the text.
+func (state queryState) build(previous []any, selectList func(*renderer) (string, error)) (string, []any, error) {
+	if state.problem != "" {
+		return "", nil, errors.New("linq: " + state.problem)
 	}
 
-	r := newRenderer(state.db.dialect, state.db.mapping, state.db.mapping.forType(leafTypes(state.entityType)[0]))
+	mainEntity := state.derivedEntity()
+
+	if mainEntity == nil {
+		for _, entityType := range leafTypes(state.entityType) {
+			if err := state.db.mapping.validate(entityType); err != nil {
+				return "", nil, err
+			}
+		}
+
+		mainEntity = state.db.mapping.forType(leafTypes(state.entityType)[0])
+	}
+
+	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
+
+	r.args, r.derived = previous, state.derived
 	for _, join := range state.joins {
 		if join.problem != "" {
 			return "", nil, errors.New("linq: " + join.problem)
@@ -459,9 +548,15 @@ func (state queryState) sqlFor(selectList func(*renderer) (string, error)) (stri
 	r.groupKey = state.groupKey
 	columns := r.allColumns()
 
-	if selectList != nil {
+	switch {
+	case selectList != nil:
 		var err error
 		if columns, err = selectList(r); err != nil {
+			return "", nil, err
+		}
+	case state.projection != nil:
+		var err error
+		if columns, err = state.projectionList(r, false); err != nil {
 			return "", nil, err
 		}
 	}
