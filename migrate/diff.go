@@ -17,80 +17,109 @@ func Diff(oldSnapshot, newSnapshot Snapshot) (operations []Operation, warnings [
 	oldSnapshot.Normalize()
 	newSnapshot.Normalize()
 
-	var dropForeignKeys, dropIndexes, dropTables, createTables, changeColumns, createIndexes, addForeignKeys []Operation
+	var steps diffSteps
 
 	for _, oldTable := range oldSnapshot.Tables {
 		newTable, kept := newSnapshot.table(oldTable.Name)
 		if !kept {
-			for _, foreignKey := range oldTable.ForeignKeys {
-				dropForeignKeys = append(dropForeignKeys, &DropForeignKey{Table: oldTable.Name, Name: foreignKey.Name})
-			}
-
-			dropTables = append(dropTables, &DropTable{Name: oldTable.Name})
-			warnings = append(warnings, fmt.Sprintf("the table %s is dropped, and its rows are lost", oldTable.Name))
+			steps.dropTable(oldTable)
 
 			continue
 		}
 
-		if !slices.Equal(oldTable.PrimaryKey, newTable.PrimaryKey) {
-			return nil, nil, fmt.Errorf("the primary key of %s changes from (%v) to (%v), which needs decisions about the data. Write that migration by hand", oldTable.Name, oldTable.PrimaryKey, newTable.PrimaryKey)
-		}
-
-		for _, oldKey := range oldTable.ForeignKeys {
-			if newKey, found := foreignKeyNamed(newTable, oldKey.Name); !found || !foreignKeysEqual(oldKey, newKey) {
-				dropForeignKeys = append(dropForeignKeys, &DropForeignKey{Table: oldTable.Name, Name: oldKey.Name})
-			}
-		}
-
-		for _, oldIndex := range oldTable.Indexes {
-			if newIndex, found := indexNamed(newTable, oldIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
-				dropIndexes = append(dropIndexes, &DropIndex{Table: oldTable.Name, Name: oldIndex.Name})
-			}
-		}
-
-		columnOperations, columnWarnings := diffColumns(oldTable, newTable)
-		changeColumns = append(changeColumns, columnOperations...)
-		warnings = append(warnings, columnWarnings...)
-
-		for _, newIndex := range newTable.Indexes {
-			if oldIndex, found := indexNamed(oldTable, newIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
-				createIndexes = append(createIndexes, &CreateIndex{Table: newTable.Name, Index: newIndex})
-			}
-		}
-
-		for _, newKey := range newTable.ForeignKeys {
-			if oldKey, found := foreignKeyNamed(oldTable, newKey.Name); !found || !foreignKeysEqual(oldKey, newKey) {
-				addForeignKeys = append(addForeignKeys, &AddForeignKey{Table: newTable.Name, ForeignKey: newKey})
-			}
+		if err := steps.changeTable(oldTable, newTable); err != nil {
+			return nil, nil, err
 		}
 	}
 
 	for _, newTable := range newSnapshot.Tables {
-		if _, existed := oldSnapshot.table(newTable.Name); existed {
-			continue
-		}
-
-		createTables = append(createTables, &CreateTable{Name: newTable.Name, Columns: newTable.Columns, PrimaryKey: newTable.PrimaryKey})
-		for _, index := range newTable.Indexes {
-			createIndexes = append(createIndexes, &CreateIndex{Table: newTable.Name, Index: index})
-		}
-
-		for _, foreignKey := range newTable.ForeignKeys {
-			addForeignKeys = append(addForeignKeys, &AddForeignKey{Table: newTable.Name, ForeignKey: foreignKey})
+		if _, existed := oldSnapshot.table(newTable.Name); !existed {
+			steps.createTable(newTable)
 		}
 	}
 
-	if len(dropTables) > 0 && len(createTables) > 0 {
-		warnings = append(warnings, "a table is dropped and another one is created. If it is a rename, use RenameTable to keep the rows")
+	if len(steps.dropTables) > 0 && len(steps.createTables) > 0 {
+		steps.warnings = append(steps.warnings, "a table is dropped and another one is created. If it is a rename, use RenameTable to keep the rows")
 	}
 
-	// Constraints go first on the way out and last on the way in, so no
-	// statement refers to something that doesn't exist.
-	for _, step := range [][]Operation{dropForeignKeys, dropIndexes, dropTables, createTables, changeColumns, createIndexes, addForeignKeys} {
+	return steps.inOrder(), steps.warnings, nil
+}
+
+// diffSteps collects the operations of a diff by kind, because the kinds run in a fixed order.
+type diffSteps struct {
+	dropForeignKeys, dropIndexes, dropTables, createTables, changeColumns, createIndexes, addForeignKeys []Operation
+
+	warnings []string
+}
+
+// inOrder puts constraints first on the way out and last on the way in, so no
+// statement refers to something that doesn't exist.
+func (steps *diffSteps) inOrder() []Operation {
+	var operations []Operation
+
+	for _, step := range [][]Operation{steps.dropForeignKeys, steps.dropIndexes, steps.dropTables, steps.createTables, steps.changeColumns, steps.createIndexes, steps.addForeignKeys} {
 		operations = append(operations, step...)
 	}
 
-	return operations, warnings, nil
+	return operations
+}
+
+func (steps *diffSteps) dropTable(table Table) {
+	for _, foreignKey := range table.ForeignKeys {
+		steps.dropForeignKeys = append(steps.dropForeignKeys, &DropForeignKey{Table: table.Name, Name: foreignKey.Name})
+	}
+
+	steps.dropTables = append(steps.dropTables, &DropTable{Name: table.Name})
+	steps.warnings = append(steps.warnings, fmt.Sprintf("the table %s is dropped, and its rows are lost", table.Name))
+}
+
+func (steps *diffSteps) createTable(table Table) {
+	steps.createTables = append(steps.createTables, &CreateTable{Name: table.Name, Columns: table.Columns, PrimaryKey: table.PrimaryKey})
+
+	for _, index := range table.Indexes {
+		steps.createIndexes = append(steps.createIndexes, &CreateIndex{Table: table.Name, Index: index})
+	}
+
+	for _, foreignKey := range table.ForeignKeys {
+		steps.addForeignKeys = append(steps.addForeignKeys, &AddForeignKey{Table: table.Name, ForeignKey: foreignKey})
+	}
+}
+
+// changeTable adds what leads from a table to its new version.
+func (steps *diffSteps) changeTable(oldTable, newTable Table) error {
+	if !slices.Equal(oldTable.PrimaryKey, newTable.PrimaryKey) {
+		return fmt.Errorf("the primary key of %s changes from (%v) to (%v), which needs decisions about the data. Write that migration by hand", oldTable.Name, oldTable.PrimaryKey, newTable.PrimaryKey)
+	}
+
+	for _, oldKey := range oldTable.ForeignKeys {
+		if newKey, found := foreignKeyNamed(newTable, oldKey.Name); !found || !foreignKeysEqual(oldKey, newKey) {
+			steps.dropForeignKeys = append(steps.dropForeignKeys, &DropForeignKey{Table: oldTable.Name, Name: oldKey.Name})
+		}
+	}
+
+	for _, oldIndex := range oldTable.Indexes {
+		if newIndex, found := indexNamed(newTable, oldIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
+			steps.dropIndexes = append(steps.dropIndexes, &DropIndex{Table: oldTable.Name, Name: oldIndex.Name})
+		}
+	}
+
+	columnOperations, columnWarnings := diffColumns(oldTable, newTable)
+	steps.changeColumns = append(steps.changeColumns, columnOperations...)
+	steps.warnings = append(steps.warnings, columnWarnings...)
+
+	for _, newIndex := range newTable.Indexes {
+		if oldIndex, found := indexNamed(oldTable, newIndex.Name); !found || !indexesEqual(oldIndex, newIndex) {
+			steps.createIndexes = append(steps.createIndexes, &CreateIndex{Table: newTable.Name, Index: newIndex})
+		}
+	}
+
+	for _, newKey := range newTable.ForeignKeys {
+		if oldKey, found := foreignKeyNamed(oldTable, newKey.Name); !found || !foreignKeysEqual(oldKey, newKey) {
+			steps.addForeignKeys = append(steps.addForeignKeys, &AddForeignKey{Table: newTable.Name, ForeignKey: newKey})
+		}
+	}
+
+	return nil
 }
 
 func diffColumns(oldTable, newTable Table) (operations []Operation, warnings []string) {
