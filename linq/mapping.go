@@ -30,6 +30,10 @@ type EntityMap struct {
 	ForeignKeyNames map[string]string
 	// PrimaryKeyName is the name of the primary key constraint. Without one, the NamingStrategy chooses.
 	PrimaryKeyName string
+	// ForeignKeyErrors hold, for each navigation field, the error that a violation of its foreign key becomes.
+	ForeignKeyErrors map[string]error
+	// PrimaryKeyError is the error that a duplicate primary key becomes.
+	PrimaryKeyError error
 	// Indexes are the indexes that migrations create, besides the ones for foreign keys.
 	Indexes []IndexMap
 	// taggedKeys are the fields that the db tag marks as key.
@@ -61,6 +65,8 @@ type FieldMap struct {
 	// and an update or delete only matches the row if the version is still
 	// the one the Session read.
 	Version bool
+	// NotNullError is the error that a NULL in the column becomes.
+	NotNullError error
 }
 
 // IndexMap is an index on one or more fields.
@@ -79,6 +85,8 @@ type IndexMap struct {
 	Include          []string
 	Filter           string
 	NullsNotDistinct bool
+	// Err is the error that a duplicate value in a unique index becomes.
+	Err error
 }
 
 // taggedIndexField is a field that the index tag puts in an index.
@@ -97,6 +105,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied.Indexes = slices.Clone(entity.Indexes)
 	copied.Relations = maps.Clone(entity.Relations)
 	copied.ForeignKeyNames = maps.Clone(entity.ForeignKeyNames)
+	copied.ForeignKeyErrors = maps.Clone(entity.ForeignKeyErrors)
 
 	return &copied
 }
@@ -213,7 +222,7 @@ type tableNamer interface{ TableName() string }
 type keylessMarker interface{ Keyless() }
 
 func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
-	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}, ForeignKeyNames: map[string]string{}}
+	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}, ForeignKeyNames: map[string]string{}, ForeignKeyErrors: map[string]error{}}
 
 	instance := reflect.New(entityType).Interface()
 	if namer, hasName := instance.(tableNamer); hasName {

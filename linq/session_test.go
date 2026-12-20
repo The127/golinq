@@ -46,6 +46,9 @@ var sessionSchemas = map[string][]string{
 		`CREATE TABLE documents (id uuid PRIMARY KEY, title text NOT NULL, parent_id uuid NULL)`,
 		`CREATE TABLE jobs (id serial PRIMARY KEY, title text NOT NULL, status text NOT NULL DEFAULT 'new', attempts int NOT NULL DEFAULT 3, created_at timestamptz NOT NULL DEFAULT now())`,
 		`CREATE TABLE receipts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), note text NOT NULL)`,
+		`CREATE TABLE rooms (id serial PRIMARY KEY, name text NOT NULL)`,
+		`CREATE TABLE seats (id serial PRIMARY KEY, label text NOT NULL, note text NOT NULL, room_id int NOT NULL,
+			CONSTRAINT ix_seats_label UNIQUE (label), CONSTRAINT fk_seats_room_id_rooms FOREIGN KEY (room_id) REFERENCES rooms (id))`,
 	},
 	"mysql": {
 		`CREATE TABLE accounts (id int AUTO_INCREMENT PRIMARY KEY, owner varchar(255) NOT NULL, balance int NOT NULL, note varchar(255) NULL, version int NOT NULL)`,
@@ -54,6 +57,9 @@ var sessionSchemas = map[string][]string{
 		`CREATE TABLE documents (id binary(16) PRIMARY KEY, title varchar(255) NOT NULL, parent_id binary(16) NULL)`,
 		`CREATE TABLE jobs (id int AUTO_INCREMENT PRIMARY KEY, title varchar(255) NOT NULL, status varchar(255) NOT NULL DEFAULT 'new', attempts int NOT NULL DEFAULT 3, created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6))`,
 		`CREATE TABLE receipts (id binary(16) PRIMARY KEY DEFAULT (UUID_TO_BIN(UUID())), note varchar(255) NOT NULL)`,
+		`CREATE TABLE rooms (id int AUTO_INCREMENT PRIMARY KEY, name varchar(255) NOT NULL)`,
+		`CREATE TABLE seats (id int AUTO_INCREMENT PRIMARY KEY, label varchar(255) NOT NULL, note varchar(255) NOT NULL, room_id int NOT NULL,
+			CONSTRAINT ix_seats_label UNIQUE (label), CONSTRAINT fk_seats_room_id_rooms FOREIGN KEY (room_id) REFERENCES rooms (id))`,
 	},
 }
 
