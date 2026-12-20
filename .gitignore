@@ -1,1 +1,7 @@
 .idea/
+coverage/
+*.out
+*.test
+.pre-commit-config.yaml
+.direnv/
+result

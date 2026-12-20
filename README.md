@@ -457,3 +457,7 @@ top, err := db.Source[Order]().
 - Lambdas with more than one statement
 - `Contains`, `HasPrefix` and `HasSuffix` can't escape wildcards when the searched text is a column
 - `golinq` analyses `./...` of the current directory, whatever package you pass to `go`
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the dev shell, the checks and the commit format.

@@ -1,0 +1,52 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - gosec
+    - revive
+    - wsl_v5
+  settings:
+    errcheck:
+      # A failed close or rollback of a read-only or already finished resource
+      # has nothing to report, and the writers are the terminal.
+      exclude-functions:
+        - (*database/sql.Rows).Close
+        - (*database/sql.Conn).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Tx).Rollback
+        - os.RemoveAll
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      config:
+        G301: "0755"
+        G302: "0644"
+        G306: "0644"
+    wsl_v5:
+      enable:
+        - after-block
+  exclusions:
+    rules:
+      # The tests stay as they are until they are brought up to these rules.
+      - path: ^example/
+        linters:
+          - revive
+      - path: _test\.go$
+        linters:
+          - errcheck
+          - errorlint
+          - gosec
+          - revive
+          - staticcheck
+          - wsl_v5
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  exclusions:
+    paths:
+      - _test\.go$

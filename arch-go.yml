@@ -1,0 +1,54 @@
+version: 1
+threshold:
+  compliance: 100
+  coverage: 100
+dependenciesRules:
+  - package: '^golinq/migrate$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/migrate$'
+
+  - package: '^golinq/linq$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/linq$'
+        - '^golinq/migrate$'
+
+  - package: '^golinq/dialect.**'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/dialect.**'
+        - '^golinq/linq$'
+        - '^golinq/migrate$'
+
+  - package: '^golinq/migrate/runner$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/migrate/runner$'
+        - '^golinq/migrate$'
+        - '^golinq/linq$'
+        - '^golinq/dialect.**'
+
+  - package: '^golinq/internal/precompile$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/internal/precompile$'
+
+  - package: '^golinq/internal/dbtest$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/internal/dbtest$'
+
+  - package: '^golinq/cmd.**'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/cmd.**'
+        - '^golinq/internal/precompile$'
+        - '^golinq/migrate$'
+
+  - package: '^golinq/example.**'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/example.**'
+        - '^golinq/linq$'
+        - '^golinq/migrate$'

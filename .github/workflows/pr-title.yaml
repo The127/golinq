@@ -1,0 +1,28 @@
+name: PR title
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+
+permissions: {}
+
+jobs:
+  conventional-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that the title follows the commit message format
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([A-Za-z0-9._/-]+(, [A-Za-z0-9._/-]+)*\))?!?: [a-z0-9][^ ]*( [^ ]+)*$'
+          if [[ ! "$TITLE" =~ $pattern ]] || [[ "$TITLE" == *. ]]; then
+            echo "::error::The pull request title does not follow the commit message format: $TITLE"
+            echo "Expected type(scope): description, lowercase and without a full stop, for example 'fix(networkmanager): keep the gateway neighbours on reconfigure'."
+            echo "See CONTRIBUTING.md for the types."
+            exit 1
+          fi
+          echo "The pull request title is valid."
