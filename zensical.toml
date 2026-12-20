@@ -1,0 +1,28 @@
+[project]
+site_name = "golinq"
+site_url = "https://the127.github.io/golinq/"
+repo_url = "https://github.com/The127/golinq"
+docs_dir = "docs/content"
+nav = [
+  { "What is golinq" = "index.md" },
+  { "Getting started" = "getting-started.md" },
+  { "How it works" = "how-it-works.md" },
+  { "Queries" = [
+    { "Overview" = "queries/index.md" },
+    { "Reusing a condition" = "queries/predicates.md" },
+    { "Joins" = "queries/joins.md" },
+    { "Grouping" = "queries/grouping.md" },
+    { "Subqueries" = "queries/subqueries.md" },
+  ] },
+  { "Mapping" = "mapping.md" },
+  { "Navigation properties" = "navigation.md" },
+  { "Loading related rows" = "include.md" },
+  { "Migrations" = "migrations.md" },
+  { "Databases" = "databases.md" },
+  { "CLI reference" = "cli.md" },
+  { "Limits" = "limits.md" },
+  { "Development" = "development.md" },
+]
+
+[project.theme]
+language = "en"

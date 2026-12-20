@@ -7,3 +7,8 @@ description = "Connection string with a password"
 regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]*:([^/\s]+)@'''
 secretGroup = 1
 keywords = ["://"]
+
+[[allowlists]]
+description = "Example connection strings with throwaway passwords, in the docs"
+targetRules = ["connection-string-password"]
+paths = ['''^docs/content/.*\.md$''', '''^README\.md$''']

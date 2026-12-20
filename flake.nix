@@ -30,6 +30,7 @@
         pkgs.just
         pkgs.reuse
         pkgs.syft
+        pkgs.zensical
         (grant pkgs)
       ];
 
