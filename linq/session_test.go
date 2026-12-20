@@ -754,3 +754,20 @@ func TestEveryWayOfReadingARowReturnsTheSamePointer(t *testing.T) {
 		}
 	})
 }
+
+type coupon struct {
+	Code string `db:"code,key"`
+	Uses int
+}
+
+func TestAddRefusesAnEmptyKeyThatTheDatabaseDoesNotNumber(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// act
+		err := db.NewSession().Add(&coupon{Uses: 1})
+
+		// assert
+		if err == nil {
+			t.Error("got no error for a string key that is empty")
+		}
+	})
+}

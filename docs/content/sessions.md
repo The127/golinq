@@ -54,6 +54,8 @@ err = session.Attach(known)
 
 `SaveChanges` inserts in the order you called `Add`, then updates, then deletes. So add the parents before the children that refer to them. If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
 
+Any other key you set yourself before `Add`, like a code. `Add` returns an error if such a key is empty.
+
 ## Optimistic concurrency
 
 Mark an integer field as the version of the row:
