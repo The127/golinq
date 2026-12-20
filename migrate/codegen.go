@@ -123,6 +123,10 @@ func code(operation Operation) string {
 			fmt.Fprintf(&body, "t.PrimaryKey(%s)\n", stringsCode(operation.PrimaryKey))
 		}
 
+		if operation.PrimaryKeyName != "" {
+			fmt.Fprintf(&body, "t.PrimaryKeyName(%q)\n", operation.PrimaryKeyName)
+		}
+
 		body.WriteString("})")
 
 		return body.String()

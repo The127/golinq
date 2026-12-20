@@ -2,6 +2,7 @@ package linq
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -19,6 +20,18 @@ type NamingStrategy interface {
 	TableName(typeName string) string
 	// ColumnName is the column of a field, from its name, like "CreatedAt".
 	ColumnName(fieldName string) string
+}
+
+// ConstraintNamer is what a NamingStrategy can also implement, to choose the
+// names of the constraints and indexes that migrations make when the model
+// doesn't name them. Without it, golinq names them like Naming{} does.
+type ConstraintNamer interface {
+	// PrimaryKeyName is the name of the primary key of a table. Return "" to let the database name it.
+	PrimaryKeyName(table string) string
+	// ForeignKeyName is the name of a foreign key from columns of a table to a table.
+	ForeignKeyName(table string, columns []string, referencedTable string) string
+	// IndexName is the name of an index on columns of a table.
+	IndexName(table string, columns []string) string
 }
 
 // Case is how Naming writes the words of a name.
@@ -49,6 +62,37 @@ type Naming struct {
 	Singular bool
 	// TablePrefix goes in front of every table name, like "app_".
 	TablePrefix string
+	// NamePrimaryKeys gives primary keys a name, like pk_order_lines. The
+	// database names them itself otherwise, like order_lines_pkey in Postgres.
+	NamePrimaryKeys bool
+}
+
+// PrimaryKeyName implements ConstraintNamer.
+func (naming Naming) PrimaryKeyName(table string) string {
+	if !naming.NamePrimaryKeys {
+		return ""
+	}
+
+	return constraintName(naming.prefix("pk"), table, nil)
+}
+
+// ForeignKeyName implements ConstraintNamer. It is fk_table_column_referenced, like fk_books_written_by_authors.
+func (naming Naming) ForeignKeyName(table string, columns []string, referencedTable string) string {
+	return constraintName(naming.prefix("fk"), table, append(slices.Clone(columns), referencedTable))
+}
+
+// IndexName implements ConstraintNamer. It is ix_table_columns, like ix_books_written_by.
+func (naming Naming) IndexName(table string, columns []string) string {
+	return constraintName(naming.prefix("ix"), table, columns)
+}
+
+// prefix is in capitals if the names of the tables are, like PK_OrderLine.
+func (naming Naming) prefix(prefix string) string {
+	if naming.Case == PascalCase || naming.Case == UpperSnakeCase {
+		return strings.ToUpper(prefix)
+	}
+
+	return prefix
 }
 
 // TableName implements NamingStrategy.

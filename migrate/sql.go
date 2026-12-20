@@ -72,7 +72,12 @@ func createTableStatement(dialect Dialect, operation *CreateTable, ifNotExists b
 	}
 
 	if len(operation.PrimaryKey) > 0 {
-		definitions = append(definitions, "PRIMARY KEY ("+quoteAll(dialect, operation.PrimaryKey)+")")
+		name := ""
+		if operation.PrimaryKeyName != "" {
+			name = "CONSTRAINT " + dialect.QuoteIdentifier(operation.PrimaryKeyName) + " "
+		}
+
+		definitions = append(definitions, name+"PRIMARY KEY ("+quoteAll(dialect, operation.PrimaryKey)+")")
 	}
 
 	exists := ""

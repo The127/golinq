@@ -117,3 +117,22 @@ A `gin` index on text needs an extension like `pg_trgm`, and its operator class,
 An index with a filter, or with a method other than `btree` and `hash`, doesn't count as the index of a foreign key. golinq adds a plain one next to it.
 
 A change to an option drops the index and creates it again. golinq doesn't know indexes on expressions, like `lower(email)`. Create them with `m.Sql("CREATE INDEX ...")`. The snapshot doesn't see them.
+
+## Naming constraints
+
+The name of an index is `ix_<table>_<columns>` unless you name it with `HasDatabaseName` or the `index` tag. The name of a foreign key is `fk_<table>_<column>_<referenced table>`. A [naming strategy](mapping.md#naming) can change both.
+
+Name one foreign key on either side of the relation, with a tag or in a configuration:
+
+```go
+type Team struct {
+	ID      int
+	Members linq.OneToMany[Member] `constraint:"fk_members_in_team"`
+}
+
+builder.HasOne(func(m Member) linq.ManyToOne[Team] { return m.Team }).HasConstraintName("fk_member_of_team")
+```
+
+If you name it on both sides with different names, the model is invalid and the snapshot says so.
+
+Name a primary key with `builder.HasPrimaryKeyName("pk_teams")`, or let the strategy do it with `Naming{NamePrimaryKeys: true}`. MySQL accepts the name and calls every primary key `PRIMARY`. A migration can't rename a primary key. If the name of one changes, `migrations add` refuses, and you write that migration by hand, because databases do it differently.

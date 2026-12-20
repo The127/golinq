@@ -22,7 +22,7 @@ A naming strategy changes how the first rule writes names, see [Naming](#naming)
 type Author struct {
 	Code  int                  `db:"code,key"`     // the key, if it isn't called ID
 	Name  string               `db:"full_name"`    // another column
-	Books linq.OneToMany[Book] `fk:"WrittenBy"`    // the foreign key, a field of Book
+	Books linq.OneToMany[Book] `fk:"WrittenBy" constraint:"fk_books_author"` // the foreign key, a field of Book, and its constraint name
 	Draft string               `db:"-"`            // not mapped
 }
 
@@ -86,7 +86,11 @@ db := linq.Open(conn, dialect, linq.WithNamingStrategy(linq.Naming{
 
 The cases are `SnakeCase`, `PascalCase`, `CamelCase`, `LowerCase` and `UpperSnakeCase`. `Singular` leaves out the "s" of the table name. `TablePrefix` goes in front of every table name.
 
-A name that you give wins over the strategy: a `TableName` method, a `db:"..."` tag and `HasColumn`. The names of the indexes and foreign keys that [migrations](migrations.md) make are built from the table and column names, so they follow the strategy.
+Naming also chooses the names of constraints and indexes that migrations make. `Naming` writes `fk_books_written_by_authors` for a foreign key and `ix_books_written_by` for an index, and capital letters (`FK_`, `IX_`, `PK_`) if the case is `PascalCase` or `UpperSnakeCase`. It leaves primary keys to the database, like `authors_pkey` in PostgreSQL. Set `NamePrimaryKeys: true` to name them `pk_authors`.
+
+To name them your own way, add three methods to your strategy: `PrimaryKeyName(table)`, `ForeignKeyName(table, columns, referencedTable)` and `IndexName(table, columns)`. That is the `linq.ConstraintNamer` interface. Return `""` from `PrimaryKeyName` to let the database name it.
+
+A name that you give wins over the strategy: a `TableName` method, a `db:"..."` tag and `HasColumn`. For constraints, see [Naming constraints](migrations.md#naming-constraints). The names of the indexes and foreign keys that [migrations](migrations.md) make are built from the table and column names, so they follow the strategy.
 
 For other rules, write a type with two methods and pass it in the same way:
 
