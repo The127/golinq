@@ -6,14 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
-// returningDialect is a dialect that gets the generated key of an INSERT with
-// RETURNING. Without it, SaveChanges asks the driver for the last insert id.
+// returningDialect is a dialect that gets the values that the database gives a
+// new row, like the generated key, with RETURNING. Without it, SaveChanges asks
+// the driver for the last insert id and reads the rest of the row back by its key.
 type returningDialect interface {
-	// Returning is the clause that makes an INSERT return the column.
-	Returning(column string) string
+	// Returning is the clause that makes an INSERT return the columns.
+	Returning(columns ...string) string
 }
 
 // operation writes one change and returns what to do to the entity in memory
@@ -108,6 +110,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 
 	return func(ctx context.Context, tx *sql.Tx) (func(), error) {
 		generatesKey := facts.generatesKey(row)
+		fromDatabase := facts.leftToDatabase(row, generatesKey)
 
 		var (
 			columns, placeholders []string
@@ -115,7 +118,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 		)
 
 		for _, field := range facts.entity.Fields {
-			if field.Name == facts.key.Name && generatesKey {
+			if slices.ContainsFunc(fromDatabase, func(left FieldMap) bool { return left.Name == field.Name }) {
 				continue
 			}
 
@@ -136,14 +139,14 @@ func (s *Session) insertOf(tracked *entry) operation {
 		statement := "INSERT INTO " + s.db.dialect.QuoteIdentifier(facts.entity.Table) +
 			" (" + strings.Join(columns, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
 
-		generatedKey, err := s.runInsert(ctx, tx, facts, statement, arguments, generatesKey)
+		given, err := s.runInsert(ctx, tx, facts, row, statement, arguments, fromDatabase, generatesKey)
 		if err != nil {
 			return nil, err
 		}
 
 		return func() {
-			if generatesKey {
-				row.Field(facts.key.Index).Set(generatedKey)
+			for position, field := range fromDatabase {
+				row.Field(field.Index).Set(given[position])
 			}
 
 			if facts.version != nil {
@@ -157,34 +160,121 @@ func (s *Session) insertOf(tracked *entry) operation {
 	}
 }
 
-// runInsert returns the key that the database generated, if it generated one.
-func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, statement string, arguments []any, generatesKey bool) (reflect.Value, error) {
-	if !generatesKey {
-		_, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
+// leftToDatabase returns the fields that the INSERT leaves out, because the
+// database gives them a value: a generated key, and each field with a default
+// that the entity left empty. Like in EF Core, an empty field means "use the default".
+func (facts entityFacts) leftToDatabase(row reflect.Value, generatesKey bool) []FieldMap {
+	var left []FieldMap
 
-		return reflect.Value{}, err
+	for _, field := range facts.entity.Fields {
+		isGeneratedKey := field.Name == facts.key.Name && generatesKey
+		hasEmptyDefault := field.DefaultSQL != "" && !facts.isVersion(field) && row.Field(field.Index).IsZero()
+
+		if isGeneratedKey || hasEmptyDefault {
+			left = append(left, field)
+		}
 	}
 
-	keyType := facts.entityType.Field(facts.key.Index).Type
+	return left
+}
+
+// runInsert runs the INSERT and returns the values that the database gave to the fields in fromDatabase, in their order.
+func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, row reflect.Value, statement string, arguments []any, fromDatabase []FieldMap, generatesKey bool) ([]reflect.Value, error) {
+	arguments = argumentsFor(s.db.dialect, arguments)
+
+	if len(fromDatabase) == 0 {
+		_, err := tx.ExecContext(ctx, statement, arguments...)
+
+		return nil, err
+	}
+
+	given := make([]reflect.Value, len(fromDatabase))
+	destinations := make([]any, len(fromDatabase))
+
+	for position, field := range fromDatabase {
+		given[position] = reflect.New(facts.entityType.Field(field.Index).Type)
+		destinations[position] = destinationFor(s.db.dialect, given[position].Interface())
+	}
 
 	if returning, canReturn := s.db.dialect.(returningDialect); canReturn {
-		generated := reflect.New(keyType)
-		err := tx.QueryRowContext(ctx, statement+returning.Returning(facts.key.Column), argumentsFor(s.db.dialect, arguments)...).Scan(generated.Interface())
+		columns := make([]string, len(fromDatabase))
+		for position, field := range fromDatabase {
+			columns[position] = field.Column
+		}
 
-		return generated.Elem(), err
+		err := tx.QueryRowContext(ctx, statement+returning.Returning(columns...), arguments...).Scan(destinations...)
+
+		return elementsOf(given), err
 	}
 
-	result, err := tx.ExecContext(ctx, statement, argumentsFor(s.db.dialect, arguments)...)
+	if err := s.runInsertAndReadBack(ctx, tx, facts, row, statement, arguments, fromDatabase, generatesKey, given); err != nil {
+		return nil, err
+	}
+
+	return elementsOf(given), nil
+}
+
+// runInsertAndReadBack is for a database that can't return columns from an
+// INSERT. It takes a generated key from the driver, and reads the other values
+// back by the key.
+func (s *Session) runInsertAndReadBack(ctx context.Context, tx *sql.Tx, facts entityFacts, row reflect.Value, statement string, arguments []any, fromDatabase []FieldMap, generatesKey bool, given []reflect.Value) error {
+	keyType := facts.entityType.Field(facts.key.Index).Type
+
+	if !generatesKey && slices.ContainsFunc(fromDatabase, func(left FieldMap) bool { return left.Name == facts.key.Name }) {
+		return fmt.Errorf("linq: this database can't tell the key that it gives a %s, so set it before Add", facts.entityType.Name())
+	}
+
+	result, err := tx.ExecContext(ctx, statement, arguments...)
 	if err != nil {
-		return reflect.Value{}, err
+		return err
 	}
 
-	id, err := result.LastInsertId()
-	if err != nil {
-		return reflect.Value{}, err
+	key := row.Field(facts.key.Index).Interface()
+
+	if generatesKey {
+		id, err := result.LastInsertId()
+		if err != nil {
+			return err
+		}
+
+		generated := reflect.ValueOf(id).Convert(keyType)
+		key = generated.Interface()
+
+		for position, field := range fromDatabase {
+			if field.Name == facts.key.Name {
+				given[position].Elem().Set(generated)
+			}
+		}
 	}
 
-	return reflect.ValueOf(id).Convert(keyType), nil
+	var columns []string
+
+	var destinations []any
+
+	for position, field := range fromDatabase {
+		if field.Name != facts.key.Name {
+			columns = append(columns, s.db.dialect.QuoteIdentifier(field.Column))
+			destinations = append(destinations, destinationFor(s.db.dialect, given[position].Interface()))
+		}
+	}
+
+	if len(columns) == 0 {
+		return nil
+	}
+
+	query := "SELECT " + strings.Join(columns, ", ") + " FROM " + s.db.dialect.QuoteIdentifier(facts.entity.Table) +
+		" WHERE " + s.db.dialect.QuoteIdentifier(facts.key.Column) + " = " + s.db.dialect.Placeholder(1)
+
+	return tx.QueryRowContext(ctx, query, argumentFor(s.db.dialect, key)).Scan(destinations...)
+}
+
+func elementsOf(pointers []reflect.Value) []reflect.Value {
+	elements := make([]reflect.Value, len(pointers))
+	for position, pointer := range pointers {
+		elements[position] = pointer.Elem()
+	}
+
+	return elements
 }
 
 // updateOf returns nil if nothing changed.
@@ -307,7 +397,7 @@ func (facts entityFacts) isVersion(field FieldMap) bool {
 func (facts entityFacts) generatesKey(row reflect.Value) bool {
 	keyField := row.Field(facts.key.Index)
 
-	return isIntegerKind(keyField.Kind()) && !facts.key.NoIdentity && keyField.IsZero()
+	return isIntegerKind(keyField.Kind()) && !facts.key.NoIdentity && facts.key.DefaultSQL == "" && keyField.IsZero()
 }
 
 func integerOf(value reflect.Value) int64 {

@@ -221,8 +221,8 @@ func (s *Session) add(pointer reflect.Value) error {
 	var rowIdentity *identity
 
 	key := facts.keyOf(pointer)
-	if reflect.ValueOf(key).IsZero() && !facts.generatesKey(pointer.Elem()) {
-		return fmt.Errorf("linq: a new %s needs its key, and %s is empty. The database only numbers integer keys", facts.entityType.Name(), facts.entity.Key)
+	if reflect.ValueOf(key).IsZero() && !facts.generatesKey(pointer.Elem()) && facts.key.DefaultSQL == "" {
+		return fmt.Errorf("linq: a new %s needs its key, and %s is empty. The database only numbers integer keys and keys that have a default", facts.entityType.Name(), facts.entity.Key)
 	}
 
 	if !reflect.ValueOf(key).IsZero() {

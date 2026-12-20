@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // EntityConfiguration configures how one struct maps to the database. Put the
@@ -272,6 +274,30 @@ func (property *PropertyBuilder[T]) HasColumnType(sqlType string) *PropertyBuild
 	return property
 }
 
+// HasDefaultValue gives the column a default, which migrations write into the
+// table. The value is a string, a bool, a number, and nothing else. A Session
+// leaves out a field that is empty, so the database fills it in, and the
+// entity gets the value after SaveChanges. That means you can't write the
+// empty value of a field that has a default.
+func (property *PropertyBuilder[T]) HasDefaultValue(value any) *PropertyBuilder[T] {
+	literal, err := sqlLiteral(value)
+	if err != nil {
+		property.builder.fail("%s.%s: %v", reflect.TypeFor[T]().Name(), property.name, err)
+		return property
+	}
+
+	return property.HasDefaultValueSQL(literal)
+}
+
+// HasDefaultValueSQL gives the column a default that is a SQL expression, like
+// "now()" or "gen_random_uuid()". It ties the migration to the databases that
+// know the expression. MySQL wants an expression that is not a plain value in
+// parentheses, like "(uuid())". See HasDefaultValue for what a Session does with it.
+func (property *PropertyBuilder[T]) HasDefaultValueSQL(expression string) *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.DefaultSQL = expression })
+	return property
+}
+
 // ValueGeneratedNever stops the database from numbering the rows of an
 // integer key. By default it does, like EF Core.
 func (property *PropertyBuilder[T]) ValueGeneratedNever() *PropertyBuilder[T] {
@@ -356,4 +382,26 @@ func (reference *ReferenceBuilder[T, R]) HasForeignKey(_ func(T) any) *Reference
 	}
 
 	return reference
+}
+
+// sqlLiteral writes a value as a SQL literal, for a default.
+func sqlLiteral(value any) (string, error) {
+	reflected := reflect.ValueOf(value)
+
+	switch {
+	case !reflected.IsValid():
+		return "", errors.New("a default value can't be nil. Leave the default out and make the field a pointer")
+	case reflected.Kind() == reflect.String:
+		return "'" + strings.ReplaceAll(reflected.String(), "'", "''") + "'", nil
+	case reflected.Kind() == reflect.Bool:
+		return strconv.FormatBool(reflected.Bool()), nil
+	case reflected.CanInt():
+		return strconv.FormatInt(reflected.Int(), 10), nil
+	case reflected.CanUint():
+		return strconv.FormatUint(reflected.Uint(), 10), nil
+	case reflected.CanFloat():
+		return strconv.FormatFloat(reflected.Float(), 'g', -1, 64), nil
+	}
+
+	return "", fmt.Errorf("a default value of the type %s can't be written. Use HasDefaultValueSQL", reflected.Type())
 }

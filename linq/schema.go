@@ -113,7 +113,7 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 
 		if field.Name == entity.Key {
 			column.Nullable = false
-			column.Identity = !field.NoIdentity && isIntegerType(column.Type)
+			column.Identity = !field.NoIdentity && field.DefaultSQL == "" && isIntegerType(column.Type)
 			table.PrimaryKey = []string{field.Column}
 		}
 
@@ -139,7 +139,7 @@ var (
 
 // columnOf chooses the logical type of a column from the Go type of its field.
 func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error) {
-	column := migrate.Column{Name: mapped.Column, MaxLength: mapped.MaxLength, SQLType: mapped.SQLType}
+	column := migrate.Column{Name: mapped.Column, MaxLength: mapped.MaxLength, SQLType: mapped.SQLType, Default: mapped.DefaultSQL}
 
 	fieldType := field.Type
 	if fieldType.Kind() == reflect.Pointer {

@@ -55,6 +55,7 @@ What the model can say about columns:
 
 - `max:"n"` or `HasMaxLength(n)` limits a string column
 - `coltype:"..."` or `HasColumnType("...")` names the SQL type
+- `default:"..."` or `HasDefaultValueSQL("...")` gives the column a default that is a SQL expression, like `default:"now()"`. `HasDefaultValue(value)` takes a string, a bool or a number instead, and writes the literal for you. MySQL wants an expression that is not a plain value in parentheses, like `default:"(uuid())"`
 - `db:"code,key,noidentity"` or `ValueGeneratedNever()` turns off the generated numbers of an integer key
 - `HasIndex(...).IsUnique()` adds an index. Foreign keys and an index on each of them come from the navigation properties
 
