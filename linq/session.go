@@ -82,7 +82,8 @@ type entityFacts struct {
 }
 
 // Add tracks a new entity. SaveChanges inserts it, and then sets its key if the
-// database generated it, and its version to 1. Add parents before the children
+// database generated it, and its version to 1. The database numbers an integer
+// key that you leave empty. Any other key, like a UUID, you set yourself. Add parents before the children
 // that refer to them, because SaveChanges inserts in the order you add.
 func (s *Session) Add[T any](entity *T) error {
 	return s.add(reflect.ValueOf(entity))
@@ -219,7 +220,12 @@ func (s *Session) add(pointer reflect.Value) error {
 
 	var rowIdentity *identity
 
-	if key := facts.keyOf(pointer); !reflect.ValueOf(key).IsZero() {
+	key := facts.keyOf(pointer)
+	if reflect.ValueOf(key).IsZero() && !facts.generatesKey(pointer.Elem()) {
+		return fmt.Errorf("linq: a new %s needs its key, and %s is empty. The database only numbers integer keys", facts.entityType.Name(), facts.entity.Key)
+	}
+
+	if !reflect.ValueOf(key).IsZero() {
 		rowIdentity = &identity{facts.entityType, key}
 		if _, taken := s.byIdentity[*rowIdentity]; taken {
 			return fmt.Errorf("linq: the Session tracks another %s with the key %v already", facts.entityType.Name(), key)
