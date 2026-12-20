@@ -34,3 +34,19 @@ Write it in lowercase, without a full stop at the end. The scope is the package,
 The types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `build`, `ci`, `chore` and `revert`. Add `!` after the scope for a breaking change.
 
 Pull requests are rebase-merged, so every commit lands on `main` as it is. Squash fixup commits before the merge. Update your branch by rebasing onto `main`.
+
+## License
+
+golinq is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Don't add license or copyright headers to files. `REUSE.toml` sets the license of every file, and `just reuse` checks it.
+
+Dependencies linked into the `golinq` binary need an AGPL-compatible license:
+
+- AGPL-3.0
+- Apache-2.0
+- BSD-2-Clause
+- BSD-3-Clause
+- ISC
+- MIT
+- MPL-2.0
+
+`just licenses` fails on any other license, or on a missing one. It also fails on a license file that syft can't identify. Read such a file, and if it is fine, add it to `.licenses-reviewed`. To allow another license, open an issue first.

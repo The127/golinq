@@ -52,5 +52,31 @@ secrets:
 arch:
     go tool arch-go
 
+# Check that every file has a license and a copyright notice, as REUSE.toml says.
+reuse:
+    reuse lint
+
+# Check that every Go module in the golinq binary uses a license .grant.yaml allows, and that every license file syft can't identify is in .licenses-reviewed.
+licenses:
+    #!/usr/bin/env sh
+    set -eu
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    mkdir "$work/bin"
+    go build -o "$work/bin/" ./cmd/...
+    syft scan "dir:$work/bin" --config .syft.yaml -q -o "syft-json=$work/sbom.json"
+    if ! jq -e 'any(.artifacts[]; .type == "go-module")' "$work/sbom.json" > /dev/null; then
+        echo "syft found no Go modules in the binary" >&2
+        exit 1
+    fi
+    unreviewed=$(jq -r '.artifacts[] | .name as $module | .licenses[]? | select(.value | startswith("sha256:")) | "\($module) \(.value) \(.urls[0] // "")"' "$work/sbom.json" \
+        | awk 'FILENAME == ARGV[1] { if (NF) reviewed[$1 " " $2] = 1; next } !reviewed[$1 " " $2]' .licenses-reviewed - | sort -u)
+    if [ -n "$unreviewed" ]; then
+        echo "syft can't identify these license files. Read them and add them to .licenses-reviewed:" >&2
+        echo "$unreviewed" >&2
+        exit 1
+    fi
+    grant check --config .grant.yaml "$work/sbom.json"
+
 # Run every check CI runs, except mutate.
-ci: secrets vet lint arch vuln test
+ci: secrets vet lint arch vuln test reuse licenses

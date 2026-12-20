@@ -1,0 +1,7 @@
+version = 1
+SPDX-PackageName = "golinq"
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "Copyright golinq contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

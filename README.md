@@ -461,3 +461,7 @@ top, err := db.Source[Order]().
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the dev shell, the checks and the commit format.
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).
