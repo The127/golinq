@@ -116,6 +116,25 @@ In the subquery, the column of a single value is called `Value`. A sort that you
 - `x == nil` becomes `IS NULL`, also when a captured pointer is nil at run time
 - Anything that doesn't use the parameter is evaluated by Go and sent as a query argument
 
+## Locking rows
+
+`ForUpdate()` locks the rows that the query reads until the transaction ends, so no one else can change them. `ForShare()` lets others read them and stops them from changing them. Use them inside a [transaction](../transactions.md), because outside one the database releases the lock when the query ends:
+
+```go
+err := db.Transaction(ctx, func(ctx context.Context, tx *linq.DB) error {
+	job, err := tx.Source[Job]().
+		Where(func(j Job) bool { return j.Status == "new" }).
+		OrderBy(func(j Job) any { return j.ID }).
+		ForUpdate().SkipLocked().
+		First(ctx)
+	// ... work on the job, and save it
+})
+```
+
+After the lock, `NoWait()` fails right away with `ErrLockTimeout` if another transaction holds a row, and `SkipLocked()` leaves such rows out. A job queue uses `SkipLocked`, so that several workers each take other jobs. Without either, the query waits.
+
+Note that SQLite has no row locks, and a query with a lock returns an error there. `CountRows`, `Exists` and the aggregates leave the lock out. PostgreSQL and MySQL refuse a lock together with `Distinct`, `GroupBy` and aggregates. MySQL also locks the other rows that it scans if the condition has no index, so filter by an indexed column.
+
 ## More
 
 - [LIKE, functions of one database, and your own functions](functions.md)

@@ -28,6 +28,24 @@ func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " 
 // Concat joins two texts with ||.
 func (Dialect) Concat(left, right string) string { return "(" + left + " || " + right + ")" }
 
+// LockClause writes FOR UPDATE or FOR SHARE, with NOWAIT or SKIP LOCKED.
+func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
+	clause := " FOR UPDATE"
+	if mode == linq.LockForShare {
+		clause = " FOR SHARE"
+	}
+
+	switch wait {
+	case linq.LockNoWait:
+		clause += " NOWAIT"
+	case linq.LockSkipLocked:
+		clause += " SKIP LOCKED"
+	case linq.LockWaitForever:
+	}
+
+	return clause
+}
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 

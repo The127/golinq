@@ -43,7 +43,7 @@ func (Dialect) ClassifyError(err error) (linq.Failure, bool) {
 		return linq.Failure{Kind: linq.CheckViolation, Constraint: firstGroup(checkName, database.Message)}, true
 	case 1213:
 		return linq.Failure{Kind: linq.Deadlock}, true
-	case 1205:
+	case 1205, 3572:
 		return linq.Failure{Kind: linq.LockTimeout}, true
 	case 1406, 1264:
 		return linq.Failure{Kind: linq.ValueTooLong}, true
