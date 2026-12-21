@@ -789,6 +789,15 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 		statement += " WHERE " + strings.Join(conditions, " AND ")
 	}
 
+	if node.Kind == SubFirst {
+		ordered, err := r.subqueryOrderAndPaging(node)
+		if err != nil {
+			return "", err
+		}
+
+		statement += ordered
+	}
+
 	switch node.Kind {
 	case SubAny:
 		return "EXISTS (" + statement + ")", nil
@@ -806,7 +815,7 @@ func (r *renderer) subquerySelected(node Subquery) (string, error) {
 		return "1", nil
 	case SubCount:
 		return "COUNT(*)", nil
-	case SubSum, SubAvg, SubMin, SubMax, SubIn:
+	case SubSum, SubAvg, SubMin, SubMax, SubIn, SubFirst:
 		selector, err := r.render(node.Selector)
 		if err != nil {
 			return "", err
@@ -820,6 +829,37 @@ func (r *renderer) subquerySelected(node Subquery) (string, error) {
 	default:
 		return "", fmt.Errorf("linq: unknown subquery kind %d", node.Kind)
 	}
+}
+
+// subqueryOrderAndPaging writes the ORDER BY of a subquery and the LIMIT 1 that makes it the first row.
+func (r *renderer) subqueryOrderAndPaging(node Subquery) (string, error) {
+	if len(node.Orders) == 0 {
+		return "", errors.New("linq: FirstValue needs an OrderBy before it, because without one the first row is not defined")
+	}
+
+	keys := make([]string, len(node.Orders))
+
+	for index, order := range node.Orders {
+		key, err := r.render(order.Key)
+		if err != nil {
+			return "", err
+		}
+
+		if order.Descending {
+			key += " DESC"
+		}
+
+		keys[index] = key
+	}
+
+	one := 1
+
+	var skip *int
+	if node.Skip > 0 {
+		skip = &node.Skip
+	}
+
+	return " ORDER BY " + strings.Join(keys, ", ") + r.dialect.Paging(&one, skip), nil
 }
 
 // subqueryConditions renders the link to the surrounding row, if the subquery
