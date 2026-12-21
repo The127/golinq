@@ -790,7 +790,10 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	r.rows = append(r.rows, subquerySource)
 	r.scope[node.Source] = binding{shape: node.Entity, first: len(r.rows) - 1}
 
-	selected, err := r.subquerySelected(node)
+	// A page of rows is read by an inner SELECT, and the kind of the subquery works on its result.
+	paged := node.Kind != SubFirst && (node.Skip > 0 || node.Take > 0)
+
+	selected, err := r.subquerySelected(node, paged)
 	if err != nil {
 		return "", err
 	}
@@ -800,18 +803,26 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 		return "", err
 	}
 
+	if paged {
+		selected = r.pagedColumn(node, selected)
+	}
+
 	statement := "SELECT " + selected + " FROM " + r.quote(subquerySource.entity.Table) + " AS " + r.quote(subquerySource.alias)
 	if len(conditions) > 0 {
 		statement += " WHERE " + strings.Join(conditions, " AND ")
 	}
 
-	if node.Kind == SubFirst {
+	if node.Kind == SubFirst || paged {
 		ordered, err := r.subqueryOrderAndPaging(node)
 		if err != nil {
 			return "", err
 		}
 
 		statement += ordered
+	}
+
+	if paged && node.Kind != SubAny {
+		statement = "SELECT " + pagedResult(node, r.quote(pagedColumnName)) + " FROM (" + statement + ") AS " + r.quote(r.newAlias())
 	}
 
 	switch node.Kind {
@@ -824,8 +835,37 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	return "(" + statement + ")", nil
 }
 
-// subquerySelected renders what the subquery selects.
-func (r *renderer) subquerySelected(node Subquery) (string, error) {
+// pagedColumnName is the name of the column of a page of rows, which the SELECT around it reads.
+const pagedColumnName = "value"
+
+// pagedColumn is what the inner SELECT of a page of rows picks: the values under one name, so the
+// SELECT around it can add them up. Any only needs a row.
+func (r *renderer) pagedColumn(node Subquery, selected string) string {
+	switch node.Kind {
+	case SubCount:
+		return "1 AS " + r.quote(pagedColumnName)
+	case SubAny:
+		return selected
+	}
+
+	return selected + " AS " + r.quote(pagedColumnName)
+}
+
+// pagedResult is what the SELECT around a page of rows picks.
+func pagedResult(node Subquery, valueColumn string) string {
+	switch node.Kind {
+	case SubCount:
+		return "COUNT(*)"
+	case SubIn:
+		return valueColumn
+	}
+
+	return aggregateFunctions[node.Kind] + "(" + valueColumn + ")"
+}
+
+// subquerySelected renders what the subquery selects. A page of rows selects the plain values,
+// and the SELECT around the page adds them up.
+func (r *renderer) subquerySelected(node Subquery, paged bool) (string, error) {
 	switch node.Kind {
 	case SubAny:
 		return "1", nil
@@ -837,7 +877,7 @@ func (r *renderer) subquerySelected(node Subquery) (string, error) {
 			return "", err
 		}
 
-		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate {
+		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate && !paged {
 			return function + "(" + selector + ")", nil
 		}
 
@@ -847,35 +887,47 @@ func (r *renderer) subquerySelected(node Subquery) (string, error) {
 	}
 }
 
-// subqueryOrderAndPaging writes the ORDER BY of a subquery and the LIMIT 1 that makes it the first row.
+// subqueryOrderAndPaging writes the ORDER BY of a subquery and its LIMIT and OFFSET. FirstValue reads one row.
 func (r *renderer) subqueryOrderAndPaging(node Subquery) (string, error) {
-	if len(node.Orders) == 0 {
+	if len(node.Orders) == 0 && node.Kind == SubFirst {
 		return "", errors.New("linq: FirstValue needs an OrderBy before it, because without one the first row is not defined")
 	}
 
-	keys := make([]string, len(node.Orders))
+	var order string
 
-	for index, order := range node.Orders {
-		key, err := r.render(order.Key)
-		if err != nil {
-			return "", err
+	if len(node.Orders) > 0 {
+		keys := make([]string, len(node.Orders))
+
+		for index, one := range node.Orders {
+			key, err := r.render(one.Key)
+			if err != nil {
+				return "", err
+			}
+
+			if one.Descending {
+				key += " DESC"
+			}
+
+			keys[index] = key
 		}
 
-		if order.Descending {
-			key += " DESC"
-		}
-
-		keys[index] = key
+		order = " ORDER BY " + strings.Join(keys, ", ")
 	}
 
-	one := 1
+	var take, skip *int
 
-	var skip *int
+	if node.Kind == SubFirst {
+		one := 1
+		take = &one
+	} else if node.Take > 0 {
+		take = &node.Take
+	}
+
 	if node.Skip > 0 {
 		skip = &node.Skip
 	}
 
-	return " ORDER BY " + strings.Join(keys, ", ") + r.dialect.Paging(&one, skip), nil
+	return order + r.dialect.Paging(take, skip), nil
 }
 
 // subqueryConditions renders the link to the surrounding row, if the subquery

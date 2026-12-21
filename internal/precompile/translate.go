@@ -542,8 +542,8 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 
 	entityType, predicates, projection, navigation := chain.entityType, chain.predicates, chain.projection, chain.link
 
-	if function.Name() != "FirstValue" && (len(chain.orders) > 0 || chain.skip > 0) {
-		return "", t.errorf(call, "OrderBy and Skip in a subquery only work before FirstValue, because %s adds up or counts rows that Skip and the order don't change", function.Name())
+	if function.Name() == "FirstValue" && chain.take > 0 {
+		return "", t.errorf(call, "FirstValue takes one row, so leave out Take")
 	}
 
 	if function.Name() == "FirstValue" && (projection == nil || len(chain.orders) == 0) {
@@ -626,6 +626,10 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		parts = append(parts, fmt.Sprintf("Skip: %d", chain.skip))
 	}
 
+	if chain.take > 0 {
+		parts = append(parts, fmt.Sprintf("Take: %d", chain.take))
+	}
+
 	if chain.ignoreFilters {
 		parts = append(parts, "IgnoreFilters: true")
 	}
@@ -678,6 +682,7 @@ type subqueryChain struct {
 	link       *navigation
 	orders     []orderStep
 	skip       int
+	take       int
 	// ignoreFilters is set by IgnoreQueryFilters.
 	ignoreFilters bool
 }
@@ -733,8 +738,8 @@ func (t *translator) subqueryRows(expr ast.Expr) (subqueryChain, error) {
 func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, function *types.Func) (subqueryChain, error) {
 	switch function.Name() {
 	case "Where":
-		if chain.skip > 0 {
-			return chain, t.errorf(call, "a Where after Skip would change which rows Skip leaves out. Put the Where before the Skip")
+		if chain.skip > 0 || chain.take > 0 {
+			return chain, t.errorf(call, "a Where after Take or Skip would change which rows they count. Put the Where before them")
 		}
 
 		chain.predicates = append(chain.predicates, call.Args[0])
@@ -743,8 +748,8 @@ func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, f
 	case "IgnoreQueryFilters":
 		chain.ignoreFilters = true
 	case "OrderBy", "OrderByDescending":
-		if chain.projection != nil || chain.skip > 0 {
-			return chain, t.errorf(call, "put %s before Select and Skip", function.Name())
+		if chain.projection != nil || chain.skip > 0 || chain.take > 0 {
+			return chain, t.errorf(call, "put %s before Select, Skip and Take", function.Name())
 		}
 
 		chain.orders = append(chain.orders, orderStep{key: call.Args[0], descending: function.Name() == "OrderByDescending"})
@@ -760,9 +765,22 @@ func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, f
 			return chain, err
 		}
 
+		if chain.take > 0 {
+			return chain, t.errorf(call, "Skip goes before Take, because Take counts the rows that Skip leaves")
+		}
+
 		chain.skip = count
 	case "Take":
-		return chain, t.errorf(call, "FirstValue takes one row, so leave out Take")
+		count, err := t.constantCount(call.Args[0])
+		if err != nil {
+			return chain, err
+		}
+
+		if count == 0 || chain.take > 0 {
+			return chain, t.errorf(call, "a subquery has one Take, and it keeps one row or more")
+		}
+
+		chain.take = count
 	default:
 		return chain, t.errorf(call, "a subquery must start with db.Source[T]() or a linq.OneToMany field and can continue with Where, OrderBy, Skip and Select")
 	}
@@ -774,12 +792,12 @@ func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, f
 func (t *translator) constantCount(expr ast.Expr) (int, error) {
 	value := t.info.Types[expr].Value
 	if value == nil || value.Kind() != constant.Int {
-		return 0, t.errorf(expr, "Skip in a subquery needs a constant number")
+		return 0, t.errorf(expr, "Skip and Take in a subquery need a constant number")
 	}
 
 	count, exact := constant.Int64Val(value)
 	if !exact || count < 0 {
-		return 0, t.errorf(expr, "Skip in a subquery needs a number of zero or more")
+		return 0, t.errorf(expr, "Skip and Take in a subquery need a number of zero or more")
 	}
 
 	return int(count), nil

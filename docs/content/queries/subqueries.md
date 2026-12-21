@@ -20,6 +20,25 @@ These work in a `Where`, an `OrderBy` and a `Select`:
 - `rows.Select(selector).Contains(value)` becomes `value IN (SELECT ...)`
 - `rows.OrderBy(key).Select(selector).FirstValue()` becomes a scalar subselect with `ORDER BY` and `LIMIT 1`
 
+## A page of rows
+
+Before any of these, a subquery can sort and cut the rows with `OrderBy`, `ThenBy`, `Skip` and `Take`. The condition then reads only the rows that are left. For example, "the file is one of the two newest of its folder":
+
+```go
+Where(func(f File) bool {
+	return db.Source[File]().
+		Where(func(x File) bool { return x.FolderID == f.FolderID }).
+		OrderByDescending(func(x File) any { return x.CreatedAt }).
+		Take(2).
+		Select(func(x File) int { return x.ID }).
+		Contains(f.ID)
+})
+```
+
+`Count`, `Sum`, `Min`, `Max` and `Any` work on the page too, so `OrderBy(...).Take(3).Sum(...)` adds up the first three rows. The order is `Where`, then `OrderBy`, then `Skip`, then `Take`, then `Select`, and golinq refuses another order of them. `Skip` and `Take` take a constant number, because their SQL is written when the program is built.
+
+Note that `Take` without an `OrderBy` keeps rows that the database picks, which can change between runs. golinq writes the page of an `IN` subquery in a derived table, because MySQL doesn't accept `LIMIT` directly inside `IN (...)`.
+
 ## The first row of an order
 
 To compare with the value of one row, like the total of the latest order of each user, order the rows and end with `FirstValue`:
@@ -37,7 +56,7 @@ latestIsBig := db.Source[User]().
 
 `OrderBy`, `OrderByDescending`, `ThenBy` and `ThenByDescending` go before `Select`. `Skip(n)` leaves out the first rows, so `Skip(1)` reads the second one. Its number has to be a constant, and a `Where` has to come before it.
 
-Note that `FirstValue` needs an order and a `Select`, because without them the first row is not defined. If there is no such row, the value is NULL, so a comparison with it is false. `OrderBy` and `Skip` only work before `FirstValue`, and `Take` isn't needed, because `FirstValue` is one row.
+Note that `FirstValue` needs an order and a `Select`, because without them the first row is not defined. If there is no such row, the value is NULL, so a comparison with it is false. `FirstValue` is one row, so it takes no `Take`.
 
 These methods only exist for the compiler's type check. Calling them outside a precompiled lambda panics.
 At the top level the same names would have to run the query, so the methods that do have other names:
