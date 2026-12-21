@@ -41,8 +41,25 @@ users, err := db.Source[User]().
 | Package | Database | Functions |
 | --- | --- | --- |
 | `linqpq` | PostgreSQL | `ILike(text, pattern)`, which is the operator `ILIKE` |
+| `linqpq` | PostgreSQL | `HstoreHasKey(column, key)`, `HstoreGet(column, key)` and `HstoreContains(column, hstore)` for a [`linq.Hstore` column](../mapping.md#hstore-columns) |
 
 With another database, the query returns an error that names the function.
+
+For an hstore column, `HstoreGet` is NULL when the key is missing, so a comparison with it is not true:
+
+```go
+crates, err := db.Source[Crate]().
+	Where(func(c Crate) bool { return linqpq.HstoreHasKey(c.Labels, "team") && linqpq.HstoreGet(c.Labels, "env") == "prod" }).
+	ToList(ctx)
+```
+
+`HstoreContains` is true if the column has every key and value you give it. A GIN index makes it fast, and `HasMethod("gin")` is enough, because PostgreSQL picks the operator class for hstore:
+
+```go
+linqpq.HstoreContains(c.Labels, linq.Hstore{"env": "prod"})
+
+builder.HasIndex(func(c Crate) any { return c.Labels }).HasMethod("gin")
+```
 
 ## Your own functions
 
