@@ -216,6 +216,41 @@ func (set Set[T]) First(ctx context.Context) (*T, error) {
 	return rows[0], nil
 }
 
+// Single runs the query and returns a pointer to its only row. It returns ErrNotFound if no row
+// matches and ErrMoreThanOne if several do.
+func (set Set[T]) Single(ctx context.Context) (*T, error) {
+	rows, err := set.Take(2).ToList(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	switch len(rows) {
+	case 0:
+		return nil, ErrNotFound
+	case 1:
+		return rows[0], nil
+	}
+
+	return nil, ErrMoreThanOne
+}
+
+// Last runs the query and returns a pointer to its last row. See Query.Last.
+func (set Set[T]) Last(ctx context.Context) (*T, error) {
+	reversed, err := set.query.reversed()
+	if err != nil {
+		return nil, err
+	}
+
+	set.query = reversed
+
+	return set.First(ctx)
+}
+
+// All is true if every row meets the condition. See Query.All.
+func (set Set[T]) All(ctx context.Context, _ func(T) bool) (bool, error) {
+	return set.query.allMeet(ctx, set.query.nextLambda())
+}
+
 // Find returns the row with the key. If the Session tracks it already, Find
 // returns that pointer without a query. It returns ErrNotFound if there is no
 // such row.
