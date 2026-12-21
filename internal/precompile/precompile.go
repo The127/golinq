@@ -32,11 +32,11 @@ const generatedImport = "linqgen"
 var lambdaMethods = map[string]map[string]bool{
 	"Query": {
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
-		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true,
 	},
 	"Set": {
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
-		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true,
 	},
 	"Grouped": {
 		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,

@@ -59,6 +59,8 @@ type queryState struct {
 	distinct bool
 	// ignoreFilters is set by IgnoreQueryFilters.
 	ignoreFilters bool
+	// raw is the statement that FromSql gave, and the query reads its rows.
+	raw *rawSQL
 	// problem is something the query asked for that can't work. The statement reports it.
 	problem string
 	// derived is set when the query reads the result of another query, like
@@ -542,7 +544,7 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 
 	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
 
-	r.args, r.derived, r.functions, r.ignoreFilters = previous, state.derived, state.db.functions, state.ignoreFilters
+	r.args, r.derived, r.functions, r.ignoreFilters, r.raw = previous, state.derived, state.db.functions, state.ignoreFilters, state.raw
 	for _, join := range state.joins {
 		if join.problem != "" {
 			return "", nil, errors.New("linq: " + join.problem)
