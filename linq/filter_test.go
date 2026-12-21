@@ -272,3 +272,25 @@ func TestTheArgumentsOfAReferenceFilterComeBeforeTheOnesOfTheWhere(t *testing.T)
 		}
 	})
 }
+
+func TestASubqueryCanIgnoreTheQueryFilterOfItsEntity(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		db = filteredDB(t, db, conn)
+
+		// act
+		viaSource := journalNames(t, db.Source[journal]().IgnoreQueryFilters().Where(func(j journal) bool {
+			return db.Source[article]().IgnoreQueryFilters().Where(func(e article) bool { return e.JournalID == j.ID && e.Deleted }).Any()
+		}))
+		viaNavigation := journalNames(t, db.Source[journal]().IgnoreQueryFilters().Where(func(j journal) bool {
+			return j.Articles.IgnoreQueryFilters().Where(func(e article) bool { return e.Deleted }).Any()
+		}))
+		stillFiltered := journalNames(t, db.Source[journal]().IgnoreQueryFilters().Where(func(j journal) bool {
+			return db.Source[article]().Where(func(e article) bool { return e.JournalID == j.ID && e.Deleted }).Any()
+		}))
+
+		// assert
+		if len(viaSource) == 0 || !slices.Equal(viaSource, viaNavigation) || len(stillFiltered) != 0 {
+			t.Errorf("got %v, %v and %v, want the journals with a deleted article, twice, and none without the call", viaSource, viaNavigation, stillFiltered)
+		}
+	})
+}

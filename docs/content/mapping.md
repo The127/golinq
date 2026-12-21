@@ -94,11 +94,11 @@ After that, `db.Source[User]()` only returns users that aren't deleted. The filt
 - a subquery in a lambda, like `a.Orders.Any()`
 - a `ManyToOne` field that a lambda follows, like `o.User.Row.Name`. The filter goes into the `ON` of the join, so a user that the filter hides reads as absent, and the order that points to it stays
 
-To see every row, call `IgnoreQueryFilters()` on the query. It also leaves out the filters of the tables the query joins and includes.
+To see every row, call `IgnoreQueryFilters()` on the query. It also leaves out the filters of the tables the query joins and includes. A subquery in a lambda keeps its filter, so that a deleted row stays out of a condition. To see them there, call `IgnoreQueryFilters()` in the subquery, like `db.Source[Article]().IgnoreQueryFilters().Where(...).Any()` or `j.Articles.IgnoreQueryFilters().Any()`.
 
 Note these limits:
 
-- `IgnoreQueryFilters` doesn't reach a subquery in a lambda.
+- `IgnoreQueryFilters` on the outer query doesn't reach a subquery in a lambda. Call it in the subquery too.
 - A value that the function captures is read once, when you configure the entity. A tenant that changes per request needs a `Where` on the query instead.
 - `SaveChanges` doesn't use the filter. A session that tracks a deleted row can still update it.
 - Deleting a row doesn't set the flag. To soft delete, set `Deleted` and save.

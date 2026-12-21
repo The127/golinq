@@ -52,6 +52,9 @@ func (many OneToMany[T]) Where[P ~func(T) bool | Predicate[T]](_ P) OneToMany[T]
 	panic(outsideLambda)
 }
 
+// IgnoreQueryFilters leaves out the query filter of the rows, like Query.IgnoreQueryFilters does.
+func (many OneToMany[T]) IgnoreQueryFilters() OneToMany[T] { panic(outsideLambda) }
+
 // Any is true if there is at least one row.
 func (OneToMany[T]) Any() bool { panic(outsideLambda) }
 

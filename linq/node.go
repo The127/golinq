@@ -173,6 +173,8 @@ type Subquery struct {
 	// Orders and Skip only belong to SubFirst, which needs at least one order.
 	Orders []SubqueryOrder
 	Skip   int
+	// IgnoreFilters leaves out the query filter of Entity.
+	IgnoreFilters bool
 }
 
 // SubqueryOrder is one key of the ORDER BY of a subquery.
