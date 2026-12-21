@@ -153,6 +153,19 @@ func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 		keyword = " LEFT JOIN "
 	}
 
+	// The arguments of the subquery come first in the text, so it is built before the conditions.
+	table := r.quote(inner.entity.Table)
+
+	if join.derived != nil {
+		statement, args, err := join.derived.inner.build(r.args, join.derived.selectList)
+		if err != nil {
+			return "", err
+		}
+
+		r.args = args
+		table = "(" + statement + ")"
+	}
+
 	conditions, err := r.keyConditions(join, innerRow)
 	if err != nil {
 		return "", err
@@ -183,7 +196,7 @@ func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 		on = "(" + strings.Join(conditions, " AND ") + ")"
 	}
 
-	return keyword + r.quote(inner.entity.Table) + " AS " + r.quote(inner.alias) + " ON " + on, nil
+	return keyword + table + " AS " + r.quote(inner.alias) + " ON " + on, nil
 }
 
 // keyConditions compares the keys. A key that is a struct literal has one

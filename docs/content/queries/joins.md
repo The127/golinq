@@ -57,3 +57,27 @@ You can filter each query before the join, like `db.Source[Order]().Where(...)`.
 Only `Where` is allowed there, because order and paging of one side can't be written correctly
 next to the join. Put them after it. For a left join, the conditions go into the `ON` clause,
 so they decide what matches and don't remove users.
+
+## Joining a query after Select
+
+Either side can be a query that went on after a `Select`, like a total for each user. golinq writes it as a subquery in the join:
+
+```go
+type Spent struct{ UserID, Total int }
+
+totals := db.Source[Order]().
+	GroupBy(func(o Order) int { return o.UserID }).
+	Select(func(g linq.Group[int, Order]) Spent {
+		return Spent{UserID: g.Key, Total: g.Sum(func(o Order) int { return o.Total })}
+	}).
+	Where(func(s Spent) bool { return s.Total > 100 })
+
+rows, err := linq.Join(db.Source[User](), totals,
+	func(u User) int { return u.ID },
+	func(s Spent) int { return s.UserID },
+).
+	Select(func(p linq.Pair[User, Spent]) UserSpent { return UserSpent{Name: p.Left.Name, Total: p.Right.Total} }).
+	ToList(ctx)
+```
+
+The `Select` has to return a struct with keyed fields, like in [going on after Select](index.md#going-on-after-select). The same limit as above holds: after the `Select` of the joined side, only `Where` is allowed.

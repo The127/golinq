@@ -244,18 +244,3 @@ func TestDistinctOfAQueryOfEntities(t *testing.T) {
 		})
 	}
 }
-
-func TestJoinAfterSelectSaysItIsNotSupported(t *testing.T) {
-	db := fixtures[0].withoutConnection()
-
-	_, _, err := linq.Join(
-		db.Source[Order]().Select(func(o Order) OrderRow { return OrderRow{UserID: o.UserID} }),
-		db.Source[User](),
-		func(r OrderRow) int { return r.UserID },
-		func(u User) int { return u.ID },
-	).ToSQL()
-
-	if err == nil || !strings.Contains(err.Error(), "after Select") {
-		t.Errorf("got %v, want an error that says a join can't have a Select on a side", err)
-	}
-}
