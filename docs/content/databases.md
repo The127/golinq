@@ -23,9 +23,12 @@ The dialect writes the SQL that differs between databases. The rest of a query i
 | Argument | `$1`, `$2` | `?` |
 | Joining text | `a \|\| b` | `CONCAT(a, b)` |
 | Integer division | `a / b` | `a DIV b` |
+| JSON column | `jsonb` | `json` |
+| Reading inside JSON | `jsonb_extract_path_text` | `JSON_UNQUOTE(JSON_EXTRACT(...))` |
+| Contains in JSON | `@>` | `JSON_CONTAINS` |
 | Paging | `LIMIT n OFFSET m` | `LIMIT n OFFSET m`, with a huge limit if there is only a skip, because MySQL has no `OFFSET` without `LIMIT` |
 
-A query that works on one database works on the other. Dividing integers drops the fraction on both, like Go does.
+A query that works on one database works on the other, unless it uses a function that only one has. Package `linqpq` has the functions of PostgreSQL, like `ILike`. With MySQL, a query that uses one returns an error that names it. See [functions of one database](queries/functions.md). Dividing integers drops the fraction on both, like Go does.
 
 ## Migrations
 
