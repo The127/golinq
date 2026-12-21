@@ -195,3 +195,23 @@ func TestAGINIndexOfAnHstoreColumnIsCreated(t *testing.T) {
 		}
 	})
 }
+
+func TestExecuteUpdateSetsAnHstoreField(t *testing.T) {
+	onPostgresWithCrates(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		// arrange
+		addCrates(t, db, &crate{Name: "a", Labels: linq.Hstore{"env": "prod"}}, &crate{Name: "b", Labels: linq.Hstore{"env": "test"}})
+
+		labels := linq.Hstore{"env": "staging", "team": "core"}
+
+		// act
+		changed, err := db.Source[crate]().
+			Where(func(c crate) bool { return c.Name == "a" }).
+			ExecuteUpdate(context.Background(), func(c crate) crate { return crate{Labels: labels} })
+
+		// assert
+		found := crateNames(t, db.Source[crate]().Where(func(c crate) bool { return linqpq.HstoreGet(c.Labels, "env") == "staging" }))
+		if err != nil || changed != 1 || !slices.Equal(found, []string{"a"}) {
+			t.Errorf("got %d (%v) and %v", changed, err, found)
+		}
+	})
+}
