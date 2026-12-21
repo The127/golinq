@@ -320,6 +320,17 @@ func copyOf(value reflect.Value) any {
 		reflect.Copy(target, value)
 
 		return target.Interface()
+	case reflect.Map:
+		if value.IsNil() {
+			return reflect.Zero(value.Type()).Interface()
+		}
+
+		target := reflect.MakeMapWithSize(value.Type(), value.Len())
+		for _, key := range value.MapKeys() {
+			target.SetMapIndex(key, value.MapIndex(key))
+		}
+
+		return target.Interface()
 	default:
 		return value.Interface()
 	}
