@@ -3,7 +3,9 @@ package linq
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 )
 
 // ErrConcurrencyConflict is what SaveChanges returns when a row it updates or
@@ -168,6 +170,27 @@ func (s *Session) track(tracked *entry, rowIdentity *identity) {
 
 	if rowIdentity != nil {
 		s.byIdentity[*rowIdentity] = tracked
+	}
+}
+
+// captureState remembers what the Session tracks, and returns the function that puts it back.
+func (s *Session) captureState() func() {
+	entries := slices.Clone(s.entries)
+	byIdentity := maps.Clone(s.byIdentity)
+	byPointer := maps.Clone(s.byPointer)
+	values := make([]entry, len(entries))
+
+	for index, tracked := range entries {
+		values[index] = *tracked
+		values[index].navigations = maps.Clone(tracked.navigations)
+	}
+
+	return func() {
+		s.entries, s.byIdentity, s.byPointer = entries, byIdentity, byPointer
+
+		for index, tracked := range entries {
+			*tracked = values[index]
+		}
 	}
 }
 

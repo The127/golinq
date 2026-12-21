@@ -66,6 +66,8 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return err
 	}
 
+	restoreSession := s.captureState()
+
 	operations, err := s.pendingOperations()
 	if err != nil {
 		return err
@@ -75,7 +77,7 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return nil
 	}
 
-	unit, err := s.db.begin(ctx)
+	unit, err := s.db.begin(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -120,6 +122,12 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 	for _, application := range applications {
 		application.settle()
 	}
+
+	// If the transaction that this SaveChanges is in rolls back later, the session goes back to what it had.
+	s.db.onRollback(func() {
+		undoAll()
+		restoreSession()
+	})
 
 	s.db.afterCommit(func() {
 		for _, interceptor := range interceptors.committed {
