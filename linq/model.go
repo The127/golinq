@@ -105,6 +105,10 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 
 	for _, field := range entity.Fields {
 		fieldType := entityType.Field(field.Index).Type
+		if field.Xmin && fieldType != reflect.TypeFor[uint32]() {
+			problems = append(problems, fmt.Sprintf("%s.%s is the xmin of the row, so it must be a uint32, not %s", name, field.Name, fieldType))
+		}
+
 		if field.Version {
 			versions = append(versions, field.Name)
 

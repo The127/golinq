@@ -430,6 +430,19 @@ func (property *PropertyBuilder[T]) IsVersion() *PropertyBuilder[T] {
 	return property
 }
 
+// IsXmin makes the uint32 field the version of the row, and the version is the xmin that
+// PostgreSQL keeps on every row. It is like the tag db:",xmin". The field is not a column,
+// so migrations don't create one. A Session reads it with the row and gets the new one from
+// every INSERT and UPDATE. It only works on PostgreSQL.
+func (property *PropertyBuilder[T]) IsXmin() *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) {
+		field.Version, field.Xmin = true, true
+		field.Column = "xmin"
+	})
+
+	return property
+}
+
 func (property *PropertyBuilder[T]) change(apply func(*FieldMap)) {
 	for index := range property.builder.entity.Fields {
 		if property.builder.entity.Fields[index].Name == property.name {

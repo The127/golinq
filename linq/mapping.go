@@ -77,6 +77,9 @@ type FieldMap struct {
 	// and an update or delete only matches the row if the version is still
 	// the one the Session read.
 	Version bool
+	// Xmin makes the version the xmin of the row, which PostgreSQL keeps itself. The field
+	// is not a column of the table. It is a uint32, and implies Version.
+	Xmin bool
 	// NotNullError is the error that a NULL in the column becomes.
 	NotNullError error
 	// JSON stores the field as JSON in one column. It can hold a struct, a map
@@ -347,6 +350,9 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 					mapped.NoIdentity = true
 				case "version":
 					mapped.Version = true
+				case "xmin":
+					mapped.Version, mapped.Xmin = true, true
+					column = "xmin"
 				case "json":
 					mapped.JSON = true
 				default:

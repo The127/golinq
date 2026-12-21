@@ -131,6 +131,12 @@ func (s *Session) factsOf(entityType reflect.Type) (entityFacts, error) {
 		}
 	}
 
+	if facts.version != nil && facts.version.Xmin {
+		if xmin, hasXmin := s.db.dialect.(xminDialect); !hasXmin || !xmin.UsesXmin() {
+			return entityFacts{}, fmt.Errorf("linq: %s.%s uses xmin as its version, which only PostgreSQL has", entityType.Name(), facts.version.Name)
+		}
+	}
+
 	if !entityType.FieldByIndex([]int{facts.key.Index}).Type.Comparable() {
 		return entityFacts{}, fmt.Errorf("linq: the key %s of %s can't be compared, so a Session can't track it", entity.Key, entityType.Name())
 	}
