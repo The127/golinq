@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // ErrorKind says what a database refused or failed at.
@@ -132,6 +133,11 @@ func (db *DB) translate(err error, table string) error {
 		failure.Table = table
 	}
 
+	if failure.Kind == UniqueViolation && failure.Constraint == "" && failure.Column != "" {
+		// SQLite names the columns of a unique constraint and not the constraint.
+		failure.Constraint = db.uniqueConstraintOf(failure.Table, failure.Column)
+	}
+
 	database := &DatabaseError{Kind: failure.Kind, Table: failure.Table, Constraint: failure.Constraint, Column: failure.Column, Err: err}
 
 	if chosen := db.chosenError(failure); chosen != nil {
@@ -139,6 +145,41 @@ func (db *DB) translate(err error, table string) error {
 	}
 
 	return database
+}
+
+// uniqueConstraintOf finds the name of the unique index of the model, or the primary key,
+// that has exactly these columns, like "label, row". It returns "" if there is none.
+func (db *DB) uniqueConstraintOf(table, columns string) string {
+	entityTypes, err := db.mapping.reachableEntityTypes()
+	if err != nil {
+		return ""
+	}
+
+	namer := db.mapping.constraintNamer()
+
+	for _, entityType := range entityTypes {
+		entity := db.mapping.forType(entityType)
+		if entity.Table != table {
+			continue
+		}
+
+		for _, index := range entity.Indexes {
+			described, err := indexOf(entity, index, namer)
+			if err == nil && index.Unique && strings.Join(described.Columns, ", ") == columns {
+				return described.Name
+			}
+		}
+
+		if keyColumn, _ := entity.column(entity.Key); keyColumn == columns {
+			if name := entity.PrimaryKeyName; name != "" {
+				return name
+			}
+
+			return namer.PrimaryKeyName(table)
+		}
+	}
+
+	return ""
 }
 
 // chosenError finds the error that the model gave to the constraint that failed.
@@ -191,7 +232,14 @@ func (db *DB) chosenUniqueError(entity *EntityMap, failure Failure, namer Constr
 			continue
 		}
 
-		if described, err := indexOf(entity, index, namer); err == nil && described.Name == failure.Constraint {
+		described, err := indexOf(entity, index, namer)
+		if err != nil {
+			continue
+		}
+
+		// SQLite doesn't name the constraint, only the columns.
+		sameColumns := failure.Constraint == "" && failure.Column != "" && strings.Join(described.Columns, ", ") == failure.Column
+		if described.Name == failure.Constraint || sameColumns {
 			return index.Err
 		}
 	}
@@ -201,7 +249,9 @@ func (db *DB) chosenUniqueError(entity *EntityMap, failure Failure, namer Constr
 		primaryKeyName = namer.PrimaryKeyName(entity.Table)
 	}
 
-	isPrimaryKey := failure.Constraint == "PRIMARY" || failure.Constraint == entity.Table+"_pkey" || (primaryKeyName != "" && failure.Constraint == primaryKeyName)
+	keyColumn, _ := entity.column(entity.Key)
+
+	isPrimaryKey := (failure.Constraint == "" && failure.Column != "" && failure.Column == keyColumn) || failure.Constraint == "PRIMARY" || failure.Constraint == entity.Table+"_pkey" || (primaryKeyName != "" && failure.Constraint == primaryKeyName)
 	if isPrimaryKey && entity.PrimaryKeyError != nil {
 		return entity.PrimaryKeyError
 	}

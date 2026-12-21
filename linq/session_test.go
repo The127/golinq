@@ -14,6 +14,7 @@ import (
 
 	"golinq/dialect/mysql"
 	"golinq/dialect/postgres"
+	"golinq/dialect/sqlite"
 	"golinq/internal/dbtest"
 	"golinq/linq"
 )
@@ -83,7 +84,23 @@ var sessionSchemas = map[string][]string{
 	},
 }
 
-var sessionDialects = map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}}
+var sessionDialects = map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}, "sqlite": sqlite.Dialect{}}
+
+// randomUUID is a version 4 UUID as text, for the default of a UUID column.
+const randomUUID = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
+
+// The tables for SQLite are the ones for PostgreSQL, with the types that SQLite has.
+func init() {
+	replacements := strings.NewReplacer(
+		"serial PRIMARY KEY", "integer PRIMARY KEY AUTOINCREMENT",
+		" uuid", " text", " jsonb", " text", " timestamptz", " datetime",
+		"gen_random_uuid()", "("+randomUUID+")", "now()", "CURRENT_TIMESTAMP",
+	)
+
+	for _, statement := range sessionSchemas["postgres"] {
+		sessionSchemas["sqlite"] = append(sessionSchemas["sqlite"], replacements.Replace(statement))
+	}
+}
 
 // onEveryDatabase runs the test against each configured database, with two
 // accounts: ann (id 1, balance 100, no note) and bob (id 2, balance 50, note "vip"), and one tag.
@@ -1018,4 +1035,13 @@ func TestAKeyWithADefaultIsGivenByTheDatabase(t *testing.T) {
 			t.Errorf("got %+v, %v, %v, want a key from the database", created, err, findErr)
 		}
 	})
+}
+
+// skipOnSQLite skips a test of something that SQLite can't do.
+func skipOnSQLite(t *testing.T, reason string) {
+	t.Helper()
+
+	if strings.Contains(t.Name(), "/sqlite") {
+		t.Skip("SQLite: " + reason)
+	}
 }

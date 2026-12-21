@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"golinq/dialect/mysql"
 	"golinq/dialect/postgres"
+	"golinq/dialect/sqlite"
 	"golinq/linq"
 	"golinq/migrate"
 	"io"
@@ -41,6 +42,7 @@ type provider struct {
 var providers = map[string]provider{
 	"postgres": {postgres.Dialect{}, "pgx"},
 	"mysql":    {mysql.Dialect{}, "mysql"},
+	"sqlite":   {sqlite.Dialect{}, "sqlite"},
 }
 
 func run(arguments []string, configure func(*linq.DB) error, stdout, stderr io.Writer) int {
@@ -53,7 +55,7 @@ func run(arguments []string, configure func(*linq.DB) error, stdout, stderr io.W
 	flags.SetOutput(stderr)
 	// The command passes the connection string in the environment, because
 	// the arguments of a process are visible to every user of the machine.
-	providerName := flags.String("provider", os.Getenv("GOLINQ_PROVIDER"), "postgres or mysql")
+	providerName := flags.String("provider", os.Getenv("GOLINQ_PROVIDER"), "postgres, mysql or sqlite")
 	connection := flags.String("connection", os.Getenv("GOLINQ_CONNECTION"), "the connection string")
 	driver := flags.String("driver", "", "the name of the database/sql driver, if it isn't the usual one")
 

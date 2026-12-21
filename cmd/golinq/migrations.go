@@ -296,13 +296,13 @@ func (p project) runMigrations(ctx context.Context, command *cli.Command, direct
 		return errors.New("name the database with --provider and --connection, or with GOLINQ_PROVIDER and GOLINQ_CONNECTION")
 	}
 
-	driverImports := map[string]string{"postgres": "github.com/jackc/pgx/v5/stdlib", "mysql": "github.com/go-sql-driver/mysql"}
+	driverImports := map[string]string{"postgres": "github.com/jackc/pgx/v5/stdlib", "mysql": "github.com/go-sql-driver/mysql", "sqlite": "modernc.org/sqlite"}
 
 	driverImport := command.String("driver-import")
 	if driverImport == "" {
 		var known bool
 		if driverImport, known = driverImports[providerName]; !known {
-			return fmt.Errorf("the provider %q is not known, use postgres or mysql", providerName)
+			return fmt.Errorf("the provider %q is not known, use postgres, mysql or sqlite", providerName)
 		}
 	}
 

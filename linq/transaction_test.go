@@ -209,6 +209,8 @@ func isolationOf(ctx context.Context, t *testing.T, tx *linq.DB, query string) s
 
 func TestATransactionTakesAnIsolationLevel(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnSQLite(t, "it has no isolation levels to read back")
+
 		query := `SELECT 1 AS id, current_setting('transaction_isolation') AS label`
 		if strings.Contains(t.Name(), "mysql") {
 			// The variable shows the level of the session. The level of this transaction is in the list of transactions.
@@ -232,6 +234,8 @@ func TestATransactionTakesAnIsolationLevel(t *testing.T) {
 
 func TestAReadOnlyTransactionRefusesAWrite(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnSQLite(t, "the driver can't make a transaction read only")
+
 		var read int
 
 		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {

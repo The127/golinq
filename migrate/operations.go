@@ -11,6 +11,11 @@ type CreateTable struct {
 	PrimaryKey []string
 	// PrimaryKeyName names the constraint. MySQL accepts the name and calls every primary key PRIMARY.
 	PrimaryKeyName string
+	// ForeignKeys and Checks are written inside CREATE TABLE. A dialect that
+	// can't add a constraint to a table later, like SQLite, gets the ones of
+	// the same migration here, see ConstraintInliner.
+	ForeignKeys []ForeignKey
+	Checks      []Check
 }
 
 // DropTable drops a table.

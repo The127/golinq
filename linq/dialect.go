@@ -21,6 +21,10 @@ type JSONDialect interface {
 	// JSONValue writes the SQL that reads the value at the path of a JSON column.
 	// bind turns a value into a query argument and returns its placeholder.
 	JSONValue(column string, path []JSONPathElement, leaf JSONLeaf, bind func(value any) string) string
+}
+
+// JSONContainsDialect is a dialect that can test whether a JSON column holds a document.
+type JSONContainsDialect interface {
 	// JSONContains writes the SQL that is true if the JSON column contains the
 	// document. The candidate is a placeholder for the text of the document.
 	JSONContains(column, candidate string) string

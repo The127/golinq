@@ -11,7 +11,7 @@ users, err := db.Source[User]().
 	ToList(ctx)
 ```
 
-The compiler and your editor check the function. If you rename `Age`, the query stops compiling. golinq translates it to SQL at build time, for PostgreSQL and MySQL. It also maps your structs to tables and writes migrations.
+The compiler and your editor check the function. If you rename `Age`, the query stops compiling. golinq translates it to SQL at build time, for PostgreSQL, MySQL and SQLite. It also maps your structs to tables and writes migrations.
 
 Read the [documentation](https://the127.github.io/golinq/).
 

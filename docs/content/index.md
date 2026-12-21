@@ -17,7 +17,7 @@ If you rename `Age` in `User`, this code stops compiling. It doesn't fail in pro
 
 Go can't read a function at run time, so golinq translates your functions to SQL at build time. You build and test with the `golinq` command, which wraps `go`. The [how it works](how-it-works.md) page explains what it does and why your files stay as they are.
 
-golinq also reads the mapping between your structs and your tables from conventions, tags or configuration types. It writes [migrations](migrations.md) from the difference between your structs and the last migration. It supports PostgreSQL and MySQL.
+golinq also reads the mapping between your structs and your tables from conventions, tags or configuration types. It writes [migrations](migrations.md) from the difference between your structs and the last migration. It supports PostgreSQL, MySQL and SQLite.
 
 ## What you need
 
