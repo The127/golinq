@@ -19,3 +19,10 @@ const outsideLambda = "linqpq: this function only works inside a lambda that the
 // wildcards: % for any text and _ for one character. Escape one with !, or
 // escape a text with linq.EscapeLike.
 func ILike(_, _ string) bool { panic(outsideLambda) }
+
+// JSONHasKey is true if the top-level key is in the JSON column (the ? operator).
+func JSONHasKey(_ any, _ string) bool { panic(outsideLambda) }
+
+// JSONPathExists is true if the JSON path matches something in the JSON column, like
+// "$.Sizes.font ? (@ > 10)" (jsonb_path_exists).
+func JSONPathExists(_ any, _ string) bool { panic(outsideLambda) }

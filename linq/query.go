@@ -645,6 +645,12 @@ func pointersTo[T any](rows []T) reflect.Value {
 // Use linqpq.ILike for PostgreSQL to ignore the case.
 func Like(_, _ string) bool { panic(outsideLambda) }
 
+// JSONContains is true if the JSON column holds the document, in a lambda. A
+// document holds another if every key and value of the other is in it, and
+// every element of an array, so p.Tags holds []string{"a"} if "a" is a tag.
+// PostgreSQL writes @> and MySQL writes JSON_CONTAINS.
+func JSONContains(_, _ any) bool { panic(outsideLambda) }
+
 // EscapeLike escapes the wildcards of a text, so a pattern like
 // "%" + linq.EscapeLike(typed) + "%" finds the text itself.
 func EscapeLike(text string) string { return escapeLike(text) }

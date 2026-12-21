@@ -76,12 +76,43 @@ const (
 	FuncToLower
 	FuncToUpper
 	FuncLike
+	FuncJSONContains
 )
 
 // Call applies a known function to its arguments.
 type Call struct {
 	Func Function
 	Args []Node
+}
+
+// JSONLeaf is the kind of value that a JSONAccess reads, which decides how the
+// database turns the JSON value into a SQL value.
+type JSONLeaf int
+
+// The kinds of value inside a JSON document.
+const (
+	JSONLeafOther JSONLeaf = iota
+	JSONLeafString
+	JSONLeafInteger
+	JSONLeafFloat
+	JSONLeafBool
+)
+
+// JSONStep is one step into a JSON document. Name is the name of a field, as
+// encoding/json writes it. Key is a map key or the index of a slice, a Const or
+// a Param, and IsIndex says which of the two it is.
+type JSONStep struct {
+	Name    string
+	Key     Node
+	IsIndex bool
+}
+
+// JSONAccess reads a value inside a JSON column, like p.Settings.Sizes["font"].
+// Column is the Field of the column.
+type JSONAccess struct {
+	Column Node
+	Steps  []JSONStep
+	Leaf   JSONLeaf
 }
 
 // DialectCall is a function that only some databases have, like linqpq.ILike.
@@ -249,4 +280,5 @@ func (Aggregate) isNode()   {}
 func (WindowCall) isNode()  {}
 func (Call) isNode()        {}
 func (DialectCall) isNode() {}
+func (JSONAccess) isNode()  {}
 func (Projection) isNode()  {}

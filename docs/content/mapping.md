@@ -56,7 +56,7 @@ A [session](sessions.md) notices a change inside the value, like `profile.Settin
 
 A new column that can't be NULL needs a default that you write, because PostgreSQL and MySQL don't write an empty JSON value the same way. A JSON column can't have a plain default on MySQL, only an expression like `(JSON_OBJECT())`.
 
-Note that you can't query inside the JSON yet. `Where` can't read `u.Settings.Theme`.
+To read inside the JSON in a query, see [JSON in queries](queries/json.md).
 
 ## Configuration types
 

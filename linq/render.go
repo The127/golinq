@@ -375,6 +375,8 @@ func (r *renderer) render(node Node) (string, error) {
 		return r.renderWindowCall(node)
 	case DialectCall:
 		return r.renderDialectCall(node)
+	case JSONAccess:
+		return r.renderJSONAccess(node)
 	default:
 		return "", fmt.Errorf("linq: cannot render %T here", node)
 	}
@@ -509,6 +511,8 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		return r.renderLike(node)
 	case FuncLike:
 		return r.renderPatternLike(node)
+	case FuncJSONContains:
+		return r.renderJSONContains(node)
 	}
 
 	return "", fmt.Errorf("linq: unknown function %d", node.Func)
@@ -1105,4 +1109,94 @@ func (r *renderer) renderDialectCall(node DialectCall) (string, error) {
 	}
 
 	return "", fmt.Errorf("linq: %s.%s has no SQL for this database. The functions of linqpq only work on PostgreSQL. For your own, give the dialect a RenderFunction or use linq.WithFunction", node.Package, node.Name)
+}
+
+func (r *renderer) jsonDialect() (JSONDialect, error) {
+	dialect, canRead := r.dialect.(JSONDialect)
+	if !canRead {
+		return nil, errors.New("linq: this dialect can't read inside a JSON column")
+	}
+
+	return dialect, nil
+}
+
+func (r *renderer) renderJSONAccess(node JSONAccess) (string, error) {
+	dialect, err := r.jsonDialect()
+	if err != nil {
+		return "", err
+	}
+
+	column, err := r.render(node.Column)
+	if err != nil {
+		return "", err
+	}
+
+	path := make([]JSONPathElement, len(node.Steps))
+
+	for index, step := range node.Steps {
+		element, err := r.jsonPathElement(step)
+		if err != nil {
+			return "", err
+		}
+
+		path[index] = element
+	}
+
+	return dialect.JSONValue(column, path, node.Leaf, r.bindArgument), nil
+}
+
+func (r *renderer) jsonPathElement(step JSONStep) (JSONPathElement, error) {
+	if step.Key == nil {
+		return JSONPathElement{Key: step.Name}, nil
+	}
+
+	var value any
+
+	switch key := step.Key.(type) {
+	case Const:
+		value = key.Value
+	case Param:
+		value = r.captured[key.Index]
+	default:
+		return JSONPathElement{}, errors.New("linq: a key inside a JSON field must be a constant or a variable, not a column")
+	}
+
+	reflected := reflect.ValueOf(value)
+
+	switch {
+	case step.IsIndex && reflected.IsValid() && reflected.CanInt() && reflected.Int() >= 0:
+		return JSONPathElement{Index: int(reflected.Int()), IsIndex: true}, nil
+	case !step.IsIndex && reflected.IsValid() && reflected.Kind() == reflect.String:
+		return JSONPathElement{Key: reflected.String()}, nil
+	case !step.IsIndex && reflected.IsValid() && reflected.CanInt():
+		return JSONPathElement{Key: strconv.FormatInt(reflected.Int(), 10)}, nil
+	}
+
+	return JSONPathElement{}, fmt.Errorf("linq: %v can't be a key inside a JSON field", value)
+}
+
+// renderJSONContains writes linq.JSONContains. The candidate is encoded as JSON.
+func (r *renderer) renderJSONContains(node Call) (string, error) {
+	dialect, err := r.jsonDialect()
+	if err != nil {
+		return "", err
+	}
+
+	column, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	var candidate any
+
+	switch argument := node.Args[1].(type) {
+	case Const:
+		candidate = argument.Value
+	case Param:
+		candidate = r.captured[argument.Index]
+	default:
+		return "", errors.New("linq: the document of JSONContains must be a value, not a column")
+	}
+
+	return dialect.JSONContains(column, r.bindArgument(jsonValue{candidate})), nil
 }

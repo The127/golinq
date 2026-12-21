@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"reflect"
 	"strings"
 )
 
@@ -129,6 +130,10 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 		return t.capture(expr)
 	}
 
+	if access, isAccess, err := t.jsonAccess(expr); isAccess || err != nil {
+		return access, err
+	}
+
 	switch expr := expr.(type) {
 	case *ast.SelectorExpr:
 		return t.field(expr)
@@ -181,7 +186,7 @@ func (t *translator) readsRows(expr ast.Expr) bool {
 // linqpq, which only exist as SQL. Go can't run them, also if they don't use a row.
 func (t *translator) isSQLFunction(call *ast.CallExpr) bool {
 	if function := t.linqFunction(call); function != nil {
-		return receiverName(function) == "" && function.Name() == "Like"
+		return receiverName(function) == "" && (function.Name() == "Like" || function.Name() == "JSONContains")
 	}
 
 	if selector, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSelector {
@@ -441,6 +446,10 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	if function := t.linqFunction(expr); function != nil {
 		if receiverName(function) == "" && function.Name() == "Like" {
 			return t.stringCall(expr, "FuncLike")
+		}
+
+		if receiverName(function) == "" && function.Name() == "JSONContains" {
+			return t.stringCall(expr, "FuncJSONContains")
 		}
 
 		switch receiverName(function) {
@@ -953,4 +962,165 @@ func (t *translator) dialectCall(call *ast.CallExpr, packageName, name string) (
 	}
 
 	return fmt.Sprintf("%s.DialectCall{Package: %q, Name: %q, Args: []%s.Node{%s}}", t.qualifier, packageName, name, t.qualifier, strings.Join(arguments, ", ")), nil
+}
+
+// jsonAccess reads p.Settings.Theme, p.Settings.Sizes["font"] and p.Tags[0], where
+// p.Settings is a column that holds JSON. The steps after the column are what the
+// database reads inside the document. It says false for anything else.
+func (t *translator) jsonAccess(expr ast.Expr) (code string, isAccess bool, err error) {
+	var steps []string
+
+	current := expr
+
+	for {
+		switch node := ast.Unparen(current).(type) {
+		case *ast.StarExpr:
+			current = node.X
+		case *ast.IndexExpr:
+			if !isDocumentContainer(t.info.TypeOf(node.X)) {
+				return "", false, nil
+			}
+
+			key, err := t.node(node.Index)
+			if err != nil {
+				return "", true, err
+			}
+
+			steps = append([]string{fmt.Sprintf("{Key: %s, IsIndex: %t}", key, isSliceType(t.info.TypeOf(node.X)))}, steps...)
+			current = node.X
+		case *ast.SelectorExpr:
+			if _, isKey, _ := t.groupKeyPath(node); isKey {
+				return "", false, nil
+			}
+
+			if t.isDocumentColumn(node) {
+				return t.jsonAccessCode(expr, node, steps)
+			}
+
+			name, found := t.jsonName(node)
+			if !found {
+				return "", false, nil
+			}
+
+			steps = append([]string{fmt.Sprintf("{Name: %q}", name)}, steps...)
+			current = node.X
+		default:
+			return "", false, nil
+		}
+	}
+}
+
+func (t *translator) jsonAccessCode(expr ast.Expr, column *ast.SelectorExpr, steps []string) (string, bool, error) {
+	if len(steps) == 0 {
+		return "", false, nil
+	}
+
+	field, err := t.field(column)
+	if err != nil {
+		return "", true, err
+	}
+
+	return fmt.Sprintf("%s.JSONAccess{Column: %s, Steps: []%s.JSONStep{%s}, Leaf: %s.%s}",
+		t.qualifier, field, t.qualifier, strings.Join(steps, ", "), t.qualifier, jsonLeaf(t.info.TypeOf(expr))), true, nil
+}
+
+// isDocumentColumn tells whether a selector is a field of a row that is a struct, a
+// map or a slice, which only fits a column if it holds JSON. The database checks the tag.
+func (t *translator) isDocumentColumn(selector *ast.SelectorExpr) bool {
+	selection := t.info.Selections[selector]
+	if selection == nil || selection.Kind() != types.FieldVal || isPair(selection.Recv()) || isLinqType(selection.Recv(), "ManyToOne") ||
+		isLinqType(selection.Obj().Type(), "ManyToOne") || isLinqType(selection.Obj().Type(), "OneToMany") {
+		return false
+	}
+
+	if _, _, err := t.rowPath(selector.X); err != nil {
+		return false
+	}
+
+	return isDocumentContainer(selection.Obj().Type())
+}
+
+// jsonName is the name that encoding/json gives to a field of a struct inside a document.
+func (t *translator) jsonName(selector *ast.SelectorExpr) (string, bool) {
+	selection := t.info.Selections[selector]
+	if selection == nil || selection.Kind() != types.FieldVal || len(selection.Index()) != 1 {
+		return "", false
+	}
+
+	owner := selection.Recv()
+	if pointer, isPointer := owner.(*types.Pointer); isPointer {
+		owner = pointer.Elem()
+	}
+
+	structure, isStruct := owner.Underlying().(*types.Struct)
+	if !isStruct || isPair(selection.Recv()) || isLinqType(selection.Recv(), "ManyToOne") {
+		return "", false
+	}
+
+	name, _, _ := strings.Cut(reflect.StructTag(structure.Tag(selection.Index()[0])).Get("json"), ",")
+	if name == "" {
+		name = selection.Obj().Name()
+	}
+
+	return name, name != "-"
+}
+
+// isDocumentContainer tells whether a type is something that JSON holds more in:
+// a struct, a map or a slice, or a pointer to one. time.Time and the types that
+// scan themselves are one value.
+func isDocumentContainer(documentType types.Type) bool {
+	if pointer, isPointer := documentType.(*types.Pointer); isPointer {
+		documentType = pointer.Elem()
+	}
+
+	if named, isNamed := types.Unalias(documentType).(*types.Named); isNamed {
+		if object := named.Obj(); object.Pkg() != nil && (object.Pkg().Path() == "time" || object.Pkg().Path() == linqPackagePath) {
+			return false
+		}
+	}
+
+	switch underlying := documentType.Underlying().(type) {
+	case *types.Struct, *types.Map, *types.Array:
+		return true
+	case *types.Slice:
+		basic, isBasic := underlying.Elem().Underlying().(*types.Basic)
+
+		return !isBasic || basic.Kind() != types.Byte
+	}
+
+	return false
+}
+
+func isSliceType(documentType types.Type) bool {
+	if pointer, isPointer := documentType.(*types.Pointer); isPointer {
+		documentType = pointer.Elem()
+	}
+
+	switch documentType.Underlying().(type) {
+	case *types.Slice, *types.Array:
+		return true
+	}
+
+	return false
+}
+
+func jsonLeaf(leafType types.Type) string {
+	if pointer, isPointer := leafType.(*types.Pointer); isPointer {
+		leafType = pointer.Elem()
+	}
+
+	if basic, isBasic := leafType.Underlying().(*types.Basic); isBasic {
+		switch {
+		case basic.Info()&types.IsString != 0:
+			return "JSONLeafString"
+		case basic.Info()&types.IsInteger != 0:
+			return "JSONLeafInteger"
+		case basic.Info()&types.IsFloat != 0:
+			return "JSONLeafFloat"
+		case basic.Info()&types.IsBoolean != 0:
+			return "JSONLeafBool"
+		}
+	}
+
+	return "JSONLeafOther"
 }
