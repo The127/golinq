@@ -162,48 +162,7 @@ If the database refuses a row, `SaveChanges` rolls back and returns an error tha
 
 ## Transactions
 
-Each `SaveChanges` runs in its own transaction. To make several saves, queries and [bulk operations](queries/bulk.md) one unit, use `db.Transaction`:
-
-```go
-err := db.Transaction(ctx, func(ctx context.Context, tx *linq.DB) error {
-	session := tx.NewSession()
-
-	order := &Order{Total: 10}
-	if err := session.Add(order); err != nil {
-		return err
-	}
-
-	if err := session.SaveChanges(ctx); err != nil {
-		return err
-	}
-
-	// This sees the order, because it runs in the same transaction.
-	stock, err := tx.Source[Stock]().Where(func(s Stock) bool { return s.Sku == "a" }).First(ctx)
-	...
-	return session.SaveChanges(ctx)
-})
-```
-
-If the function returns `nil`, the transaction commits. If it returns an error or panics, the transaction rolls back and `Transaction` returns the error. Use the `tx` that the function gets for everything inside, not the `db` outside, which runs in its own connection and doesn't see the changes.
-
-Note these details:
-
-- A `SaveChanges` in a transaction runs in a savepoint. If it fails, its writes are undone and the transaction stays usable, so you can handle the error and go on.
-- Calling `tx.Transaction` inside a transaction starts a nested one, which is a savepoint too.
-- [Interceptors](interceptors.md) that run after a commit wait for the commit of the whole transaction.
-- A session that saved in a part that rolled back goes back to what it had before that `SaveChanges`. The rows it inserted are added again, without the keys the database gave them, and the changes it wrote are pending again. So you can handle the error, and save again.
-- Sessions of one transaction can save from several goroutines. The `SaveChanges` calls take turns. Queries from several goroutines at once depend on your driver.
-- Don't use `tx` after the function returns.
-- `tx.Migrate` is an error. Call it on the `db` outside.
-
-To set the isolation level, or to make the database refuse writes, pass options after the function:
-
-```go
-err := db.Transaction(ctx, work, linq.WithIsolation(sql.LevelSerializable))
-err = db.Transaction(ctx, report, linq.ReadOnly())
-```
-
-A nested transaction takes no options. It uses the ones of the transaction it is in.
+Each `SaveChanges` runs in its own transaction. To make several saves one unit, use `db.Transaction`. See [transactions](transactions.md).
 
 ## Code on every save
 

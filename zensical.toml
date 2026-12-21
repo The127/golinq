@@ -22,6 +22,7 @@ nav = [
   { "Navigation properties" = "navigation.md" },
   { "Loading related rows" = "include.md" },
   { "Change tracking" = "sessions.md" },
+  { "Transactions" = "transactions.md" },
   { "Interceptors" = "interceptors.md" },
   { "Triggers" = "triggers.md" },
   { "Database errors" = "errors.md" },

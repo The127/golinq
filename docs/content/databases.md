@@ -13,6 +13,28 @@ db := linq.Open(conn, postgres.Dialect{})
 
 `conn` is a `*sql.DB`. Use the driver you like. The tests of golinq use `pgx` for PostgreSQL and `go-sql-driver/mysql` for MySQL. For PostgreSQL, `lib/pq` works too, and [database errors](errors.md) are translated for both.
 
+## Drivers and connection pools
+
+`linq.Open` takes a `*sql.DB`, so the pool is the one of `database/sql`. Set its size on the `*sql.DB`, with `SetMaxOpenConns` and the like. A [transaction](transactions.md) takes one connection from the pool until it ends.
+
+| Database | Drivers that golinq knows the errors of | How to get a `*sql.DB` |
+|---|---|---|
+| PostgreSQL | `pgx`, `lib/pq` | `sql.Open("pgx", url)` after importing `github.com/jackc/pgx/v5/stdlib`, or `sql.Open("postgres", url)` for `lib/pq` |
+| MySQL | `go-sql-driver/mysql` | `sql.Open("mysql", dsn)` |
+
+If you use the native pool of `pgx`, `pgxpool`, keep it. Wrap it in a `*sql.DB` with `stdlib.OpenDBFromPool`. Both then share the connections:
+
+```go
+pool, err := pgxpool.New(ctx, url)
+if err != nil {
+	return err
+}
+
+db := linq.Open(stdlib.OpenDBFromPool(pool), postgres.Dialect{})
+```
+
+Your own queries can go on using `pool` directly. Note that a query through `pool` is not part of a golinq transaction. To run your own SQL in one, use [`tx.ExecuteSQL`](queries/bulk.md).
+
 ## What differs
 
 The dialect writes the SQL that differs between databases. The rest of a query is the same.
