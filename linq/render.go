@@ -39,6 +39,8 @@ type renderer struct {
 	refusedReference string
 	// ignoreFilters leaves out the query filter of the main entity.
 	ignoreFilters bool
+	// raw is set if the statement reads the rows of a statement of FromSql.
+	raw *rawSQL
 	// inlineNumbers is set while the key of a group renders. The key is in the
 	// column list and in GROUP BY, and the database only sees them as the same
 	// expression if the numbers in them are not arguments.
@@ -107,6 +109,15 @@ func (r *renderer) fromClause() (string, error) {
 	main := r.rows[0]
 
 	from := " FROM " + r.quote(main.entity.Table) + " AS " + r.quote(main.alias)
+
+	if r.raw != nil {
+		source, err := r.rawSource()
+		if err != nil {
+			return "", err
+		}
+
+		from = " FROM " + source
+	}
 
 	if r.derived != nil {
 		statement, args, err := r.derived.inner.build(r.args, r.derived.selectList)

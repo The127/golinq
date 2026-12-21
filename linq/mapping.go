@@ -142,6 +142,16 @@ func (entity *EntityMap) keyColumn(entityName string) (string, error) {
 	return column, nil
 }
 
+func (entity *EntityMap) fieldNamed(fieldName string) (FieldMap, bool) {
+	for _, field := range entity.Fields {
+		if field.Name == fieldName {
+			return field, true
+		}
+	}
+
+	return FieldMap{}, false
+}
+
 func (entity *EntityMap) column(fieldName string) (string, bool) {
 	for _, field := range entity.Fields {
 		if field.Name == fieldName {
