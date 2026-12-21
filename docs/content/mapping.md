@@ -58,6 +58,32 @@ A new column that can't be NULL needs a default that you write, because PostgreS
 
 To read inside the JSON in a query, see [JSON in queries](queries/json.md).
 
+## Query filters
+
+A query filter is a condition that every query on an entity gets. The usual use is a soft delete or a tenant:
+
+```go
+func (UserConfiguration) Configure(builder *linq.EntityBuilder[User]) {
+	builder.HasQueryFilter(func(u User) bool { return !u.Deleted })
+}
+```
+
+After that, `db.Source[User]()` only returns users that aren't deleted. The filter also applies to:
+
+- a [session's](sessions.md) `Source` and `Find`
+- the rows that `Include` loads
+- the tables of a `Join`, in its `ON` clause
+- a subquery in a lambda, like `a.Orders.Any()`
+
+To see every row, call `IgnoreQueryFilters()` on the query. It also leaves out the filters of the tables the query joins and includes.
+
+Note these limits:
+
+- The filter doesn't apply to a `ManyToOne` field that a lambda follows, like `o.User.Row.Name`, and `IgnoreQueryFilters` doesn't reach a subquery in a lambda.
+- A value that the function captures is read once, when you configure the entity. A tenant that changes per request needs a `Where` on the query instead.
+- `SaveChanges` doesn't use the filter. A session that tracks a deleted row can still update it.
+- Deleting a row doesn't set the flag. To soft delete, set `Deleted` and save.
+
 ## Configuration types
 
 Put the mapping of a struct in a type of its own and apply it at startup:

@@ -57,6 +57,8 @@ type queryState struct {
 	havings  []bound
 	// distinct is set by Distinct.
 	distinct bool
+	// ignoreFilters is set by IgnoreQueryFilters.
+	ignoreFilters bool
 	// problem is something the query asked for that can't work. The statement reports it.
 	problem string
 	// derived is set when the query reads the result of another query, like
@@ -97,6 +99,8 @@ type joinSpec struct {
 	// join. Their parameter is source 0, because they were written for that
 	// query on its own.
 	innerWheres []bound
+	// ignoreFilters is set if the inner query left out the query filter of its entity.
+	ignoreFilters bool
 	// problem is set when the inner query uses something a join can't express.
 	problem string
 }
@@ -424,6 +428,14 @@ func (q Query[T]) Select[R any](_ func(T) R) Query[R] {
 	return Query[R]{queryState: q.queryState}
 }
 
+// IgnoreQueryFilters leaves out the filters of HasQueryFilter, for the rows of
+// this query, the tables it joins and the rows it includes. A subquery in a lambda
+// keeps its filters.
+func (q Query[T]) IgnoreQueryFilters() Query[T] {
+	q.ignoreFilters = true
+	return q
+}
+
 // Distinct drops the rows that repeat. Note that Postgres only allows a sort by
 // something that is selected, so sort by the selected value, or not at all.
 func (q Query[T]) Distinct() Query[T] {
@@ -530,7 +542,7 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 
 	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
 
-	r.args, r.derived, r.functions = previous, state.derived, state.db.functions
+	r.args, r.derived, r.functions, r.ignoreFilters = previous, state.derived, state.db.functions, state.ignoreFilters
 	for _, join := range state.joins {
 		if join.problem != "" {
 			return "", nil, errors.New("linq: " + join.problem)

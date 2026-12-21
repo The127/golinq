@@ -32,6 +32,12 @@ func (set Set[T]) WithLambda(body Node, args func() []any) Set[T] {
 	return set
 }
 
+// IgnoreQueryFilters leaves out the filters of HasQueryFilter. See Query.IgnoreQueryFilters.
+func (set Set[T]) IgnoreQueryFilters() Set[T] {
+	set.query = set.query.IgnoreQueryFilters()
+	return set
+}
+
 // Where keeps the rows that match. See Query.Where.
 func (set Set[T]) Where[P ~func(T) bool | Predicate[T]](predicate P) Set[T] {
 	var condition bound

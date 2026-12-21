@@ -116,6 +116,24 @@ func (builder *EntityBuilder[T]) HasCheckConstraint(name string, _ func(T) bool)
 	return builder.addCheck(CheckMap{Name: name, Condition: &condition})
 }
 
+// HasQueryFilter adds a condition to every query on the entity, like a soft
+// delete or a tenant:
+//
+//	builder.HasQueryFilter(func(u User) bool { return !u.Deleted })
+//
+// The filter applies to Source, to the rows that Include loads, to joins and to
+// subqueries, and to a Session's Find. Call IgnoreQueryFilters on a query to
+// leave it out. It doesn't apply to a ManyToOne field that a lambda follows,
+// or to what SaveChanges reads and writes. Values the function captures are
+// read once, when you configure the entity. A second call replaces the filter.
+func (builder *EntityBuilder[T]) HasQueryFilter(_ func(T) bool) *EntityBuilder[T] {
+	filter := builder.takeLambda()
+	filter.rowType = reflect.TypeFor[T]()
+	builder.entity.QueryFilter = &filter
+
+	return builder
+}
+
 // HasCheckConstraintSQL adds a CHECK constraint that is SQL. Write a column as
 // {{name}} where it needs the quotes of the database, like {{age}} >= 0. It ties
 // the migration to the databases that know the SQL.

@@ -54,6 +54,8 @@ func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable 
 		outerKey:    outerKey,
 		innerKey:    innerKey,
 		innerWheres: inner.wheres,
+
+		ignoreFilters: inner.ignoreFilters,
 	}
 	switch {
 	case len(inner.joins) > 0:
