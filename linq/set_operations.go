@@ -61,6 +61,8 @@ func setOperationProblem(left, right queryState) string {
 		return right.problem
 	case left.db != right.db:
 		return "the queries of a set operation belong to different databases"
+	case left.lock != nil || right.lock != nil:
+		return "a row lock can't go into a set operation, because the database refuses FOR UPDATE with UNION"
 	case len(left.includes) > 0 || len(right.includes) > 0:
 		return "Include loads the rows of one query and can't go before a set operation. Put the Include after it"
 	case (left.projection == nil) != (right.projection == nil):
