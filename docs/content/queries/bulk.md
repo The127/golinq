@@ -23,6 +23,35 @@ Note these limits:
 - A query with `Skip`, `Take`, a join, `GroupBy`, `Select` or `FromSQL` can't be used. A condition can use a subquery, like `a.Orders.Any()`.
 - `ExecuteUpdate` can't set the key. It sets a JSON field to a value that you pass in, like a struct, a slice or a nil pointer. It replaces the whole document, so to change one key, read the row, change it and save it with a [session](../sessions.md).
 
+## Upsert and InsertIgnore
+
+An upsert inserts a row, or changes the row that it clashes with, in one statement. Two callers at the same time can't both insert it, and neither fails. Say which fields find the clash, and what to set when there is one:
+
+```go
+rows, err := db.Source[Tag]().Upsert(ctx, &tag,
+	func(t Tag) any { return TagName{RepositoryID: t.RepositoryID, Name: t.Name} },
+	func(existing, incoming Tag) Tag {
+		return Tag{ManifestID: incoming.ManifestID, Version: existing.Version + 1}
+	})
+
+inserted, err := db.Source[RepositoryBlob]().InsertIgnore(ctx, &blob,
+	func(b RepositoryBlob) any { return BlobKey{RepositoryID: b.RepositoryID, BlobID: b.BlobID} })
+```
+
+The first function names the fields of a unique index or of the key, like `HasIndex`. It returns one field, or a struct literal with keyed fields. The index has to be unique in the model, with `IsUnique()`. Otherwise you get an error. Because the names come from the function, a renamed field breaks the build.
+
+The second function gets the row that exists and the row that you passed. It returns a struct literal that names the fields to set, like `ExecuteUpdate`. `incoming.ManifestID` is the value you passed, and `existing.Version + 1` reads the row in the table. `InsertIgnore` has no second function. If the row exists, it stays as it is.
+
+When the call returns, your row holds the row as stored, with its key and the values that the database gave it. If the row existed, that is the row of the table and not what you passed, so a key that the database made for your row is the key of the existing one. `Upsert` returns 1, and `InsertIgnore` returns 1 if it inserted the row and 0 if it existed.
+
+Note these limits:
+
+- Like `ExecuteUpdate`, a session doesn't know about the change, and a version field isn't raised for you. Write `existing.Version + 1` to raise it. A row that a session tracks stays as it was loaded.
+- The update can't set a field that finds the clash.
+- The query can't have `Where`, `Select` or a join.
+- MySQL has no conflict target. It reacts to every unique key of the table, and golinq only checks that the first function names a unique index. The row that comes back is found by the fields of the first function.
+- On MySQL and for `InsertIgnore`, the stored row is read with a second `SELECT`. Use a [transaction](../transactions.md) if another writer must not change it in between.
+
 ## FromSQL
 
 `FromSQL` starts a query on the rows of your statement:

@@ -53,6 +53,11 @@ type renderer struct {
 	groupKey *bound
 	// unqualified writes a column without its table alias, for the CHECK of a table.
 	unqualified bool
+	// incomingRow is the row of the second parameter of the update of an upsert, which is the row
+	// that was proposed for insertion. A field of it is written by incomingColumn, because the
+	// databases name that row in different ways. Without an upsert, incomingColumn is nil.
+	incomingRow    int
+	incomingColumn func(quotedColumn string) string
 	// derived is set if the statement reads from the result of another query.
 	derived *derivation
 	// functions are the SQL functions of the DB, see WithFunction.
@@ -453,6 +458,10 @@ func (r *renderer) renderBodyAt(body bound, first int) (string, error) {
 	r.captured = body.args
 	r.scope = map[int]binding{0: {shape: body.rowType, first: first}}
 
+	if r.incomingColumn != nil {
+		r.scope[1] = binding{shape: body.rowType, first: r.incomingRow}
+	}
+
 	return r.render(body.body)
 }
 
@@ -529,6 +538,10 @@ func (r *renderer) renderField(node Field) (string, error) {
 		}
 
 		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, name)
+	}
+
+	if r.incomingColumn != nil && reading.first == r.incomingRow {
+		return r.incomingColumn(r.quote(column)), nil
 	}
 
 	if r.unqualified {

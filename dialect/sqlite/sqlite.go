@@ -40,6 +40,19 @@ func (Dialect) Concat(left, right string) string { return "(" + left + " || " + 
 // GroupsFrames says that a window can have a GROUPS frame, which SQLite has from version 3.28.
 func (Dialect) GroupsFrames() bool { return true }
 
+// UpsertClause writes ON CONFLICT, which SQLite has from version 3.24. Without assignments the row stays as it is.
+func (Dialect) UpsertClause(conflict, assignments []string, _ string) string {
+	clause := " ON CONFLICT (" + strings.Join(conflict, ", ") + ")"
+	if len(assignments) == 0 {
+		return clause + " DO NOTHING"
+	}
+
+	return clause + " DO UPDATE SET " + strings.Join(assignments, ", ")
+}
+
+// IncomingColumn reads a column of the row that was proposed for insertion.
+func (Dialect) IncomingColumn(quotedColumn string) string { return "excluded." + quotedColumn }
+
 // Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
 func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {

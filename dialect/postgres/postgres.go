@@ -49,6 +49,23 @@ func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
 // GroupsFrames says that a window can have a GROUPS frame.
 func (Dialect) GroupsFrames() bool { return true }
 
+// UpsertClause writes ON CONFLICT. Without assignments the row stays as it is.
+func (Dialect) UpsertClause(conflict, assignments []string, _ string) string {
+	return upsertClause(conflict, assignments)
+}
+
+// IncomingColumn reads a column of the row that was proposed for insertion.
+func (Dialect) IncomingColumn(quotedColumn string) string { return "EXCLUDED." + quotedColumn }
+
+func upsertClause(conflict, assignments []string) string {
+	clause := " ON CONFLICT (" + strings.Join(conflict, ", ") + ")"
+	if len(assignments) == 0 {
+		return clause + " DO NOTHING"
+	}
+
+	return clause + " DO UPDATE SET " + strings.Join(assignments, ", ")
+}
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 
