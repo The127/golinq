@@ -351,6 +351,10 @@ func constraintName(prefix, table string, columns []string) string {
 // date. The dialect has to implement migrate.Dialect, which the ones of golinq do.
 func (db *DB) Migrate(ctx context.Context) error {
 	dialect, canMigrate := db.dialect.(migrate.Dialect)
+	if db.scope != nil {
+		return errors.New("linq: Migrate can't run in a transaction. Call it on the DB that Open returned")
+	}
+
 	if !canMigrate || db.conn == nil {
 		return errors.New("linq: Migrate needs a connection and a dialect that implements migrate.Dialect")
 	}

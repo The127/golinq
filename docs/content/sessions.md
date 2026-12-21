@@ -191,8 +191,19 @@ Note these details:
 - A `SaveChanges` in a transaction runs in a savepoint. If it fails, its writes are undone and the transaction stays usable, so you can handle the error and go on.
 - Calling `tx.Transaction` inside a transaction starts a nested one, which is a savepoint too.
 - [Interceptors](interceptors.md) that run after a commit wait for the commit of the whole transaction.
-- A session that saved in a transaction that rolled back still thinks its rows are saved. Make a new session after a rollback.
-- Don't use `tx` from more than one goroutine, or after the function returns.
+- A session that saved in a part that rolled back goes back to what it had before that `SaveChanges`. The rows it inserted are added again, without the keys the database gave them, and the changes it wrote are pending again. So you can handle the error, and save again.
+- Sessions of one transaction can save from several goroutines. The `SaveChanges` calls take turns. Queries from several goroutines at once depend on your driver.
+- Don't use `tx` after the function returns.
+- `tx.Migrate` is an error. Call it on the `db` outside.
+
+To set the isolation level, or to make the database refuse writes, pass options after the function:
+
+```go
+err := db.Transaction(ctx, work, linq.WithIsolation(sql.LevelSerializable))
+err = db.Transaction(ctx, report, linq.ReadOnly())
+```
+
+A nested transaction takes no options. It uses the ones of the transaction it is in.
 
 ## Code on every save
 

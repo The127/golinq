@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"golinq/linq"
@@ -188,6 +191,157 @@ func TestASessionOfATransactionReadsItsOwnWrites(t *testing.T) {
 
 		if err != nil || len(found) != 1 {
 			t.Errorf("got %v and %v", found, err)
+		}
+	})
+}
+
+func isolationOf(ctx context.Context, t *testing.T, tx *linq.DB, query string) string {
+	t.Helper()
+
+	// The statement returns one row that the tag struct can hold.
+	found, err := tx.FromSQL[tag](query).First(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return found.Label
+}
+
+func TestATransactionTakesAnIsolationLevel(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		query := `SELECT 1 AS id, current_setting('transaction_isolation') AS label`
+		if strings.Contains(t.Name(), "mysql") {
+			// The variable shows the level of the session. The level of this transaction is in the list of transactions.
+			query = `SELECT 1 AS id, (SELECT trx_isolation_level FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = CONNECTION_ID()) AS label`
+		}
+
+		var level string
+
+		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			// MySQL lists a transaction once it has read a table.
+			_, _ = tx.Source[tag]().CountRows(ctx)
+			level = isolationOf(ctx, t, tx, query)
+			return nil
+		}, linq.WithIsolation(sql.LevelSerializable))
+
+		if err != nil || !strings.EqualFold(strings.ReplaceAll(level, "-", " "), "serializable") {
+			t.Errorf("got %q and %v", level, err)
+		}
+	})
+}
+
+func TestAReadOnlyTransactionRefusesAWrite(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		var read int
+
+		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			read, _ = tx.Source[tag]().CountRows(ctx)
+
+			return addTag(ctx, tx, "green")
+		}, linq.ReadOnly())
+
+		if err == nil || read != 1 || countTags(t, conn) != 1 {
+			t.Errorf("got %v, read %d and %d tags, want the write to fail", err, read, countTags(t, conn))
+		}
+	})
+}
+
+func TestANestedTransactionTakesNoOptions(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		var nested error
+
+		_ = db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			nested = tx.Transaction(ctx, func(context.Context, *linq.DB) error { return nil }, linq.ReadOnly())
+
+			return nil
+		})
+
+		if nested == nil || !strings.Contains(nested.Error(), "nested") {
+			t.Errorf("got %v, want an error that says a nested transaction takes no options", nested)
+		}
+	})
+}
+
+func TestMigrateRefusesToRunInATransaction(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		var migrated error
+
+		_ = db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			migrated = tx.Migrate(ctx)
+			return nil
+		})
+
+		if migrated == nil || !strings.Contains(migrated.Error(), "transaction") {
+			t.Errorf("got %v", migrated)
+		}
+	})
+}
+
+func TestARolledBackNestedTransactionLeavesTheSessionReadyToSaveAgain(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		var (
+			nested      error
+			keyInside   int
+			keyAfter    int
+			addedInside = &tag{Label: "green"}
+		)
+
+		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			session := tx.NewSession()
+			_ = session.Add(addedInside)
+
+			nested = tx.Transaction(ctx, func(ctx context.Context, _ *linq.DB) error {
+				if err := session.SaveChanges(ctx); err != nil {
+					return err
+				}
+
+				keyInside = addedInside.ID
+
+				return errStop
+			})
+			keyAfter = addedInside.ID
+
+			// The insert was rolled back, so the session has it to do again.
+			return session.SaveChanges(ctx)
+		})
+
+		if !errors.Is(nested, errStop) || err != nil || keyInside == 0 || keyAfter != 0 || addedInside.ID == 0 || countTags(t, conn) != 2 {
+			t.Errorf("got %v and %v, key %d inside and %d after, %d tags", nested, err, keyInside, keyAfter, countTags(t, conn))
+		}
+	})
+}
+
+func TestSessionsOfOneTransactionCanSaveFromSeveralGoroutines(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
+			var group sync.WaitGroup
+
+			failures := make(chan error, 8)
+
+			for index := range 8 {
+				group.Add(1)
+
+				go func() {
+					defer group.Done()
+
+					failures <- addTag(ctx, tx, "tag"+strconv.Itoa(index))
+				}()
+			}
+
+			group.Wait()
+			close(failures)
+
+			return errors.Join(slices.Collect(func(yield func(error) bool) {
+				for failure := range failures {
+					if failure != nil && !yield(failure) {
+						return
+					}
+				}
+			})...)
+		})
+
+		if err != nil || countTags(t, conn) != 9 {
+			t.Errorf("got %v and %d tags, want the eight saves and the one from before", err, countTags(t, conn))
 		}
 	})
 }
