@@ -15,6 +15,9 @@ import (
 type EntityMap struct {
 	Table  string
 	Fields []FieldMap
+	// scalar is set for the derived table of a Select of a single value. It has one
+	// column, and a lambda reads it by naming the parameter itself, like id > 5.
+	scalar bool
 	// Key is the name of the field that identifies a row. Navigation
 	// properties use it. It is empty if the struct has none.
 	Key string
@@ -169,6 +172,10 @@ func (entity *EntityMap) fieldNamed(fieldName string) (FieldMap, bool) {
 }
 
 func (entity *EntityMap) column(fieldName string) (string, bool) {
+	if entity.scalar && fieldName == "" {
+		return entity.Fields[0].Column, true
+	}
+
 	for _, field := range entity.Fields {
 		if field.Name == fieldName {
 			return field.Column, true

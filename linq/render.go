@@ -505,15 +505,30 @@ func (r *renderer) renderField(node Field) (string, error) {
 		return "", err
 	}
 
+	name := node.Name
+
+	// p.Right is a field of the pair, and a value if that side was a Select of a single value.
+	if _, _, isPair := pairTypes(reading.shape); isPair && (name == "Left" || name == "Right") {
+		if reading, err = r.followPath(reading, []string{name}); err != nil {
+			return "", err
+		}
+
+		name = ""
+	}
+
 	if _, _, isPair := pairTypes(reading.shape); isPair {
 		return "", fmt.Errorf("linq: %s is a joined row, read a column of one side, like p.Right.%s", node.Name, node.Name)
 	}
 
 	row := r.rows[reading.first]
 
-	column, found := row.entity.column(node.Name)
+	column, found := row.entity.column(name)
 	if !found {
-		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, node.Name)
+		if name == "" {
+			return "", fmt.Errorf("linq: a row of %s can't be read as a whole, read one of its fields", row.entity.Table)
+		}
+
+		return "", fmt.Errorf("linq: %s has no mapped field %q", row.entity.Table, name)
 	}
 
 	if r.unqualified {

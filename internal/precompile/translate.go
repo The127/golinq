@@ -130,6 +130,11 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 		return t.capture(expr)
 	}
 
+	if identifier, isIdentifier := expr.(*ast.Ident); isIdentifier {
+		// The parameter itself is the row, which is a single value after a Select of one.
+		return fmt.Sprintf("%s.Field{Source: %d}", t.qualifier, t.sources[t.info.Uses[identifier]]), nil
+	}
+
 	if access, isAccess, err := t.jsonAccess(expr); isAccess || err != nil {
 		return access, err
 	}
