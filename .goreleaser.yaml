@@ -53,31 +53,11 @@ signs:
       - ${artifact}
     output: true
 
+# release-please writes the notes and makes the release, so GoReleaser only adds the files to it.
 changelog:
-  use: git
-  sort: asc
-  groups:
-    - title: Breaking changes
-      regexp: '^[a-z]+(\([^)]*\))?!:'
-      order: 0
-    - title: Features
-      regexp: '^feat(\([^)]*\))?:'
-      order: 1
-    - title: Fixes
-      regexp: '^fix(\([^)]*\))?:'
-      order: 2
-    - title: Performance
-      regexp: '^perf(\([^)]*\))?:'
-      order: 3
-    - title: Documentation
-      regexp: '^docs(\([^)]*\))?:'
-      order: 4
-    - title: Other changes
-      order: 5
-  filters:
-    exclude:
-      - '^(chore|ci|style|test|build)(\([^)]*\))?!?:'
+  disable: true
 
 release:
+  mode: keep-existing
   # A tag with a suffix, like v0.2.0-rc.1, is a prerelease.
   prerelease: auto
