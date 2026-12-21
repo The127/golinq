@@ -186,7 +186,7 @@ func (t *translator) readsRows(expr ast.Expr) bool {
 // linqpq, which only exist as SQL. Go can't run them, also if they don't use a row.
 func (t *translator) isSQLFunction(call *ast.CallExpr) bool {
 	if function := t.linqFunction(call); function != nil {
-		return receiverName(function) == "" && (function.Name() == "Like" || function.Name() == "JSONContains")
+		return receiverName(function) == "" && (function.Name() == "Like" || function.Name() == "ILike" || function.Name() == "JSONContains")
 	}
 
 	if selector, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSelector {
@@ -446,6 +446,10 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	if function := t.linqFunction(expr); function != nil {
 		if receiverName(function) == "" && function.Name() == "Like" {
 			return t.stringCall(expr, "FuncLike")
+		}
+
+		if receiverName(function) == "" && function.Name() == "ILike" {
+			return t.stringCall(expr, "FuncILike")
 		}
 
 		if receiverName(function) == "" && function.Name() == "JSONContains" {

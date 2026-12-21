@@ -18,7 +18,13 @@ Where(func(u User) bool { return linq.Like(u.Name, "%"+linq.EscapeLike(typed)+"%
 
 If you only need "contains", "starts with" or "ends with", `strings.Contains`, `strings.HasPrefix` and `strings.HasSuffix` escape the text already.
 
-Whether `Like` ignores the case depends on the database. PostgreSQL tells `A` from `a`. MySQL doesn't with most collations.
+Whether `Like` ignores the case depends on the database. PostgreSQL tells `A` from `a`. MySQL doesn't with most collations. To ignore the case everywhere, use `linq.ILike`. It takes the same pattern, and it lowers both sides, so an index on the column isn't used:
+
+```go
+Where(func(u User) bool { return linq.ILike(u.Name, "a%") })
+```
+
+PostgreSQL also has `linqpq.ILike`, see below. It is the operator `ILIKE`, which a trigram index can serve.
 
 ## Functions of one database
 
@@ -34,7 +40,7 @@ users, err := db.Source[User]().
 
 | Package | Database | Functions |
 | --- | --- | --- |
-| `linqpq` | PostgreSQL | `ILike(text, pattern)`, which is `LIKE` that ignores the case |
+| `linqpq` | PostgreSQL | `ILike(text, pattern)`, which is the operator `ILIKE` |
 
 With another database, the query returns an error that names the function.
 

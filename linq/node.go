@@ -76,6 +76,7 @@ const (
 	FuncToLower
 	FuncToUpper
 	FuncLike
+	FuncILike
 	FuncJSONContains
 )
 
