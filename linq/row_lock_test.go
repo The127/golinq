@@ -163,3 +163,17 @@ func TestASetCanLockItsRows(t *testing.T) {
 		}
 	})
 }
+
+func TestARowLockCantGoIntoASetOperation(t *testing.T) {
+	// arrange
+	db := linq.Open(nil, sessionDialects["postgres"])
+
+	// act
+	_, _, left := db.Source[account]().ForUpdate().Union(db.Source[account]()).ToSQL()
+	_, _, right := db.Source[account]().Union(db.Source[account]().ForShare()).ToSQL()
+
+	// assert
+	if left == nil || !strings.Contains(left.Error(), "lock") || right == nil || !strings.Contains(right.Error(), "lock") {
+		t.Errorf("got %v and %v, want errors about the lock", left, right)
+	}
+}
