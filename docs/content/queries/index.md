@@ -19,9 +19,12 @@ Several `Where` calls mean AND. The `OrderBy` and `ThenBy` functions have a `Des
 | Method | Result |
 |---|---|
 | `ToList(ctx)` | The rows, as a slice |
-| `First(ctx)` | The first row |
+| `First(ctx)` | The first row, or `ErrNotFound` |
+| `Single(ctx)` | The only row. `ErrNotFound` if there is none, and `ErrMoreThanOne` if there are several |
+| `Last(ctx)` | The last row of the `OrderBy`, or `ErrNotFound`. It needs an `OrderBy`, because without one the last row is not defined |
 | `CountRows(ctx)` | The number of rows |
 | `Exists(ctx)` | Whether there is a row |
+| `All(ctx, condition)` | Whether every row meets the condition, also if there are no rows |
 | `SumOf(ctx, selector)` | The sum of the selected values |
 | `AvgOf(ctx, selector)` | The average of the selected values, as a `float64` |
 | `MinOf(ctx, selector)` and `MaxOf(ctx, selector)` | The smallest and the largest selected value |
@@ -49,7 +52,7 @@ ages, err := db.Source[User]().
 
 ### Going on after Select
 
-`Select` returns a `Query` of the struct that you selected, so it goes on like any other query. `Where`, `OrderBy`, `ThenBy`, `Skip`, `Take`, `First`, `CountRows`, `Exists`, the aggregates, `GroupBy` and another `Select` read the fields of that struct:
+`Select` returns a `Query` of the struct that you selected, so it goes on like any other query. `Where`, `OrderBy`, `ThenBy`, `Skip`, `Take`, `First`, `Single`, `Last`, `CountRows`, `Exists`, `All`, the aggregates, `GroupBy` and another `Select` read the fields of that struct:
 
 ```go
 type Spent struct{ UserID, Total int }

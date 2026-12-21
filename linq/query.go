@@ -12,6 +12,9 @@ import (
 // ErrNotFound is returned by First when no row matches.
 var ErrNotFound = errors.New("linq: no rows")
 
+// ErrMoreThanOne is returned by Single when more than one row matches.
+var ErrMoreThanOne = errors.New("linq: more than one row")
+
 // DB is a database connection with a dialect and the entity mapping.
 type DB struct {
 	conn    *sql.DB
@@ -350,6 +353,73 @@ func (q Query[T]) First(ctx context.Context) (T, error) {
 	}
 
 	return rows[0], nil
+}
+
+// Single runs the query and returns its only row. It returns ErrNotFound if no row matches
+// and ErrMoreThanOne if several do.
+func (q Query[T]) Single(ctx context.Context) (T, error) {
+	var none T
+
+	rows, err := q.Take(2).ToList(ctx)
+	if err != nil {
+		return none, err
+	}
+
+	switch len(rows) {
+	case 0:
+		return none, ErrNotFound
+	case 1:
+		return rows[0], nil
+	}
+
+	return none, ErrMoreThanOne
+}
+
+// Last runs the query and returns its last row. It needs an OrderBy, because without one the
+// last row is not defined. It returns ErrNotFound if no row matches. The database reads the
+// first row of the reversed order, so it doesn't load the rows before it.
+func (q Query[T]) Last(ctx context.Context) (T, error) {
+	reversed, err := q.reversed()
+	if err != nil {
+		var none T
+		return none, err
+	}
+
+	return reversed.First(ctx)
+}
+
+// reversed is the query with the opposite order.
+func (q Query[T]) reversed() (Query[T], error) {
+	if len(q.orders) == 0 {
+		return q, errors.New("linq: Last needs an OrderBy before it, because without one the last row is not defined")
+	}
+
+	q = q.over()
+	q.orders = slices.Clone(q.orders)
+
+	for index := range q.orders {
+		q.orders[index].descending = !q.orders[index].descending
+	}
+
+	return q, nil
+}
+
+// All is true if every row meets the condition, and also if there are no rows. It asks the
+// database whether a row breaks the condition, so it reads no rows.
+func (q Query[T]) All(ctx context.Context, _ func(T) bool) (bool, error) {
+	return q.allMeet(ctx, q.nextLambda())
+}
+
+// allMeet is All for a condition that is taken already.
+func (q Query[T]) allMeet(ctx context.Context, condition bound) (bool, error) {
+	condition.body = Not{Operand: condition.body}
+
+	q = q.over()
+	q.wheres = append(slices.Clone(q.wheres), condition)
+
+	found, err := q.exists(ctx)
+
+	return !found, err
 }
 
 // CountRows runs SELECT COUNT(*) and ignores ordering and paging.
