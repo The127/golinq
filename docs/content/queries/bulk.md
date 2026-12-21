@@ -21,7 +21,7 @@ Note these limits:
 - The rows aren't loaded. A session doesn't know about the change, interceptors and triggers don't run, and a version field isn't raised.
 - [Query filters](../mapping.md) apply, so a soft deleted row isn't touched. Call `IgnoreQueryFilters()` to reach it.
 - A query with `Skip`, `Take`, a join, `GroupBy`, `Select` or `FromSQL` can't be used. A condition can use a subquery, like `a.Orders.Any()`.
-- `ExecuteUpdate` can't set the key or a JSON field.
+- `ExecuteUpdate` can't set the key. It sets a JSON field to a value that you pass in, like a struct, a slice or a nil pointer. It replaces the whole document, so to change one key, read the row, change it and save it with a [session](../sessions.md).
 
 ## FromSQL
 

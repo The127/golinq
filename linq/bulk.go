@@ -178,19 +178,34 @@ func (r *renderer) assignments(entity *EntityMap, set bound) (string, error) {
 			return "", fmt.Errorf("linq: ExecuteUpdate can't set the key %s", field.Name)
 		}
 
-		value, err := r.renderBody(bound{body: item.Value, args: set.args, rowType: set.rowType})
+		value, err := r.assignedValue(field, item.Value, set)
 		if err != nil {
 			return "", err
-		}
-
-		if field.JSON {
-			return "", fmt.Errorf("linq: ExecuteUpdate can't set the JSON field %s yet", field.Name)
 		}
 
 		items[index] = r.quote(field.Column) + " = " + value
 	}
 
 	return strings.Join(items, ", "), nil
+}
+
+// assignedValue writes the value that a field is set to. A JSON field gets the JSON text of a
+// value that the function captured, like a struct or a nil pointer. Anything else is SQL that reads
+// the database, like another column, and is written as it is.
+func (r *renderer) assignedValue(field FieldMap, value Node, set bound) (string, error) {
+	if field.JSON {
+		switch node := value.(type) {
+		case Const:
+			return r.bindArgument(jsonValue{node.Value}), nil
+		case Param:
+			captured := set.args
+			if node.Index < len(captured) {
+				return r.bindArgument(jsonValue{captured[node.Index]}), nil
+			}
+		}
+	}
+
+	return r.renderBody(bound{body: value, args: set.args, rowType: set.rowType})
 }
 
 // rawSource writes the statement of FromSQL as the table of the query.
