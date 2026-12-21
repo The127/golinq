@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/The127/golinq/compare/v0.1.0...v0.2.0) (2026-12-21)
+
+
+### Features
+
+* store hstore columns on PostgreSQL ([f1ab632](https://github.com/The127/golinq/commit/f1ab6320dde08ec2683998c49820319ad0bfcc12))
+
+
+### Bug Fixes
+
+* copy a map when a session remembers a field ([ffe3e1c](https://github.com/The127/golinq/commit/ffe3e1ccefcefea7cf64c3045d7bbee58ef25bb9))
+
 ## 0.1.0 (2026-12-21)
 
 
