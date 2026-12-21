@@ -4,7 +4,6 @@ These things don't work yet.
 
 - Migrations for views and seed data. Write those with `m.Sql`
 - Reusing sort keys or `Select` functions
-- A `Join` after a `Select`
 - `OrderBy`, `Skip` and `Take` inside a subquery, except before `FirstValue`, which reads one value of the first row. Other subqueries support `Where` and `Select`
 - Lambdas with more than one statement
 - Window functions only work in `Select` and `OrderBy`, with a frame of `ROWS`. A window can't be a variable that a lambda uses
