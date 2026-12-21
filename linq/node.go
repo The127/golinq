@@ -170,9 +170,12 @@ type Subquery struct {
 	Wheres   []Node
 	Selector Node
 	Value    Node
-	// Orders and Skip only belong to SubFirst, which needs at least one order.
+	// Orders, Skip and Take pick the rows that the subquery reads, in that order: sort, leave out the
+	// first Skip rows, keep the first Take rows. Take is zero for all the rows. SubFirst needs an
+	// order and reads one row, so it has no Take. The other kinds only use Orders together with Skip or Take.
 	Orders []SubqueryOrder
 	Skip   int
+	Take   int
 	// IgnoreFilters leaves out the query filter of Entity.
 	IgnoreFilters bool
 }

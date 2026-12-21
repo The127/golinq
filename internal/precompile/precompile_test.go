@@ -101,7 +101,7 @@ func TestOverlayRejectsUnsupportedLambda(t *testing.T) {
 		"testdata/badsubquery": "must start with db.Source",
 		"testdata/notliteral":  "pass a function literal",
 		"testdata/badwindow":   "write the whole window in the lambda",
-		"testdata/badorder":    "only work before FirstValue",
+		"testdata/badorder":    "Where after Take",
 	}
 	for directory, want := range tests {
 		t.Run(directory, func(t *testing.T) {
