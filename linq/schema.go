@@ -150,8 +150,9 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 }
 
 var (
-	timeType  = reflect.TypeFor[time.Time]()
-	bytesType = reflect.TypeFor[[]byte]()
+	timeType   = reflect.TypeFor[time.Time]()
+	hstoreType = reflect.TypeFor[Hstore]()
+	bytesType  = reflect.TypeFor[[]byte]()
 )
 
 // columnOf chooses the logical type of a column from the Go type of its field.
@@ -170,6 +171,14 @@ func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error
 	}
 
 	columnType, known := logicalType(fieldType)
+	if fieldType == hstoreType {
+		columnType, known = migrate.String, true
+
+		if column.SQLType == "" {
+			column.SQLType = "hstore"
+		}
+	}
+
 	if mapped.JSON {
 		columnType, known = migrate.JSON, true
 	}

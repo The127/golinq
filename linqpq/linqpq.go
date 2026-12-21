@@ -26,3 +26,15 @@ func JSONHasKey(_ any, _ string) bool { panic(outsideLambda) }
 // JSONPathExists is true if the JSON path matches something in the JSON column, like
 // "$.Sizes.font ? (@ > 10)" (jsonb_path_exists).
 func JSONPathExists(_ any, _ string) bool { panic(outsideLambda) }
+
+// HstoreHasKey is true if the key is in the hstore column (the exist function). It needs the
+// hstore extension.
+func HstoreHasKey(_ any, _ string) bool { panic(outsideLambda) }
+
+// HstoreGet is the value of the key in the hstore column (the -> operator). It is NULL if the
+// key is missing, so a comparison with it is not true. It needs the hstore extension.
+func HstoreGet(_ any, _ string) string { panic(outsideLambda) }
+
+// HstoreContains is true if the hstore column has every key and value of the candidate, a
+// linq.Hstore (the @> operator). A GIN index on the column serves it. It needs the hstore extension.
+func HstoreContains(_, _ any) bool { panic(outsideLambda) }

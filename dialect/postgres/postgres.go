@@ -63,6 +63,12 @@ func (Dialect) RenderFunction(pkg, name string, arguments []string) (string, boo
 		return "(" + arguments[0] + " ILIKE " + arguments[1] + " ESCAPE '!')", true
 	case "JSONHasKey":
 		return "jsonb_exists(" + arguments[0] + ", " + arguments[1] + ")", true
+	case "HstoreHasKey":
+		return "exist(" + arguments[0] + ", " + arguments[1] + ")", true
+	case "HstoreContains":
+		return "(" + arguments[0] + " @> (" + arguments[1] + ")::hstore)", true
+	case "HstoreGet":
+		return "(" + arguments[0] + " -> " + arguments[1] + ")", true
 	case "JSONPathExists":
 		return "jsonb_path_exists(" + arguments[0] + ", (" + arguments[1] + ")::text::jsonpath)", true
 	}

@@ -58,6 +58,24 @@ A new column that can't be NULL needs a default that you write, because PostgreS
 
 To read inside the JSON in a query, see [JSON in queries](queries/json.md).
 
+## hstore columns
+
+On PostgreSQL, a field of type `linq.Hstore` is an `hstore` column, a set of text keys with text values. It is a `map[string]string`, and it needs no tag:
+
+```go
+type Crate struct {
+	ID     int
+	Labels linq.Hstore
+	Note   linq.Hstore // a nil map is a NULL
+}
+```
+
+First, create the extension in a migration, because the migrations that golinq writes don't: `m.Sql("CREATE EXTENSION IF NOT EXISTS hstore")`. Then add the column. Note that the extension has to come before the first migration that uses the column.
+
+A [session](sessions.md) notices a change inside the map, like `crate.Labels["env"] = "test"`, and writes the column. Reading a row that has a NULL value inside the hstore returns an error, because a `map[string]string` can't hold it.
+
+To ask the hstore in a query, see [functions of one database](queries/functions.md).
+
 ## Query filters
 
 A query filter is a condition that every query on an entity gets. The usual use is a soft delete or a tenant:
