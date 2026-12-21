@@ -1,0 +1,83 @@
+version: 2
+
+project_name: golinq
+
+builds:
+  - id: golinq
+    main: ./cmd/golinq
+    binary: golinq
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
+    # The same commit builds the same bytes.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: golinq
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+# One SBOM for each archive, with the same tool that checks the licenses of the dependencies.
+sboms:
+  - artifacts: archive
+
+# Sigstore signs the checksums with the identity of the workflow run, so no key is stored anywhere.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+    output: true
+
+changelog:
+  use: git
+  sort: asc
+  groups:
+    - title: Breaking changes
+      regexp: '^[a-z]+(\([^)]*\))?!:'
+      order: 0
+    - title: Features
+      regexp: '^feat(\([^)]*\))?:'
+      order: 1
+    - title: Fixes
+      regexp: '^fix(\([^)]*\))?:'
+      order: 2
+    - title: Performance
+      regexp: '^perf(\([^)]*\))?:'
+      order: 3
+    - title: Documentation
+      regexp: '^docs(\([^)]*\))?:'
+      order: 4
+    - title: Other changes
+      order: 5
+  filters:
+    exclude:
+      - '^(chore|ci|style|test|build)(\([^)]*\))?!?:'
+
+release:
+  # A tag with a suffix, like v0.2.0-rc.1, is a prerelease.
+  prerelease: auto

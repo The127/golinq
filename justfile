@@ -84,62 +84,10 @@ licenses:
     fi
     grant check --config .grant.yaml "$work/sbom.json"
 
-# Build the golinq command for every platform of a release into dist/, with the checksums. The version is a tag like v0.1.0.
-release-build version:
-    #!/usr/bin/env sh
-    set -eu
-    version="{{version}}"
-    rm -rf dist
-    mkdir dist
-    for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-        os=${target%/*}
-        arch=${target#*/}
-        name="golinq_${version#v}_${os}_${arch}"
-        binary=golinq
-        [ "$os" = windows ] && binary=golinq.exe
-        stage=$(mktemp -d)
-        mkdir "$stage/$name"
-        CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/$name/$binary" ./cmd/golinq
-        cp LICENSE README.md "$stage/$name/"
-        if [ "$os" = windows ]; then
-            (cd "$stage" && zip -q -r "$OLDPWD/dist/$name.zip" "$name")
-        else
-            tar -C "$stage" -czf "dist/$name.tar.gz" "$name"
-        fi
-        rm -rf "$stage"
-    done
-    cd dist
-    if command -v sha256sum > /dev/null; then sha256sum * > checksums.txt; else shasum -a 256 * > checksums.txt; fi
-
-# Write the notes of a release from the commits between two tags, grouped by commit type. Without a first tag, it takes every commit. Run it as "just release-notes v0.1.0 v0.2.0".
-release-notes tag previous="":
-    #!/usr/bin/env sh
-    set -eu
-    range="{{tag}}"
-    [ -n "{{previous}}" ] && range="{{previous}}..{{tag}}"
-    subjects=$(mktemp)
-    trap 'rm -f "$subjects"' EXIT
-    git log --no-merges --format=%s "$range" > "$subjects"
-    section() {
-        title=$1
-        pattern=$2
-        lines=$(grep -E "$pattern" "$subjects" | sed -E 's/^[a-z]+(\(([^)]*)\))?!?: /\2: /; s/^: //; s/^/- /' || true)
-        if [ -n "$lines" ]; then
-            printf '## %s\n\n%s\n\n' "$title" "$lines"
-        fi
-    }
-    section "Breaking changes" '^[a-z]+(\([^)]*\))?!: '
-    section "Features" '^feat(\([^)]*\))?: '
-    section "Fixes" '^fix(\([^)]*\))?: '
-    section "Performance" '^perf(\([^)]*\))?: '
-    section "Documentation" '^docs(\([^)]*\))?: '
-    if [ -n "{{previous}}" ]; then
-        printf 'Full changelog: https://github.com/The127/golinq/compare/%s...%s\n' "{{previous}}" "{{tag}}"
-    fi
-
-# Check that the release build works for every platform, without keeping what it builds.
+# Check the release config, and build the archives of a release into dist/ without publishing or signing them. The version is the last tag, or 0.0.0.
 release-check:
-    just release-build v0.0.0-check
+    goreleaser check
+    goreleaser release --snapshot --clean --skip=sign
     rm -rf dist
 
 # Run every check CI runs, except mutate.

@@ -26,12 +26,12 @@
         pkgs.gitleaks
         pkgs.go_1_27
         pkgs.golangci-lint
+        pkgs.goreleaser
         pkgs.govulncheck
         pkgs.jq
         pkgs.just
         pkgs.reuse
         pkgs.syft
-        pkgs.zip
         pkgs.zensical
         (grant pkgs)
       ];
