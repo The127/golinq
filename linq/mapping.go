@@ -230,6 +230,20 @@ func newMapping(naming NamingStrategy) *Mapping {
 	return &Mapping{entities: map[reflect.Type]*EntityMap{}, validated: map[reflect.Type]error{}, naming: naming}
 }
 
+// hasQueryFilters tells whether any mapped entity has a query filter.
+func (mapping *Mapping) hasQueryFilters() bool {
+	mapping.mu.Lock()
+	defer mapping.mu.Unlock()
+
+	for _, entity := range mapping.entities {
+		if entity.QueryFilter != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (mapping *Mapping) forType(entityType reflect.Type) *EntityMap {
 	mapping.mu.Lock()
 	defer mapping.mu.Unlock()

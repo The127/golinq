@@ -33,8 +33,12 @@ type renderer struct {
 	// while the lambdas render, so their SQL is added after the FROM clause.
 	// A reference is the row at the given index, and only rows of the
 	// statement itself can have one, not the rows of a subquery.
-	references       map[referenceKey]int
-	referenceJoins   string
+	references map[referenceKey]int
+	// referenceList are the references in the order they were found. Their joins are written
+	// by referenceClauses, and rendered counts the ones that are written already.
+	referenceList    []pendingReference
+	rendered         int
+	collecting       bool
 	topLevel         map[int]bool
 	refusedReference string
 	// ignoreFilters leaves out the query filter of the main entity.
@@ -66,6 +70,14 @@ type renderer struct {
 type binding struct {
 	shape reflect.Type
 	first int
+}
+
+// pendingReference is the LEFT JOIN of a ManyToOne field that a lambda followed.
+type pendingReference struct {
+	ownerRow, targetRow      int
+	ownerShape               reflect.Type
+	field                    string
+	foreignColumn, keyColumn string
 }
 
 type referenceKey struct {
@@ -106,6 +118,11 @@ func (r *renderer) allColumns() string {
 }
 
 func (r *renderer) fromClause() (string, error) {
+	if r.collecting {
+		// The first run only looks for references, and the tables of the FROM can't have any.
+		return "", nil
+	}
+
 	main := r.rows[0]
 
 	from := " FROM " + r.quote(main.entity.Table) + " AS " + r.quote(main.alias)
@@ -138,7 +155,9 @@ func (r *renderer) fromClause() (string, error) {
 		from += clause
 	}
 
-	return from, nil
+	references, err := r.referenceClauses()
+
+	return from + references, err
 }
 
 // joinClause writes one JOIN. The conditions of the inner query belong in ON.
@@ -349,7 +368,6 @@ func (r *renderer) followReference(owner binding, fieldName string) (binding, er
 		return owner, fmt.Errorf("linq: %w", err)
 	}
 
-	ownerRow := r.rows[owner.first]
 	targetRow := source{alias: r.newAlias(), entity: r.mapping.forType(target)}
 
 	keyColumn, err := r.mapping.principalColumn(ownerType, fieldName)
@@ -361,10 +379,67 @@ func (r *renderer) followReference(owner binding, fieldName string) (binding, er
 	index := len(r.rows) - 1
 	r.references[key] = index
 	r.topLevel[index] = true
-	r.referenceJoins += " LEFT JOIN " + r.quote(targetRow.entity.Table) + " AS " + r.quote(targetRow.alias) +
-		" ON (" + r.quote(ownerRow.alias) + "." + r.quote(foreignColumn) + " = " + r.quote(targetRow.alias) + "." + r.quote(keyColumn) + ")"
+	r.referenceList = append(r.referenceList, pendingReference{owner.first, index, owner.shape, fieldName, foreignColumn, keyColumn})
 
 	return binding{shape: field.Type, first: index}, nil
+}
+
+// replayReferences adds the references that another run of the same statement found, in the same order.
+// The rows of references start after the ones of the joins, so the owner of a reference that follows a
+// reference is found by its place in the list.
+func (r *renderer) replayReferences(found *renderer) {
+	baseRows := len(r.rows)
+	replayedRow := map[int]int{}
+
+	for _, reference := range found.referenceList {
+		owner := reference.ownerRow
+		if mapped, isReference := replayedRow[owner]; isReference {
+			owner = mapped
+		} else if owner >= baseRows {
+			// An owner that is the row of a subquery can't be followed, so this doesn't happen.
+			continue
+		}
+
+		followed, err := r.followReference(binding{shape: reference.ownerShape, first: owner}, reference.field)
+		if err != nil {
+			return
+		}
+
+		replayedRow[reference.targetRow] = followed.first
+	}
+}
+
+// referenceClauses writes the LEFT JOIN of each reference that is not written yet. The query
+// filter of the referenced entity goes into ON, so a row that the filter hides reads as absent
+// and the row that points to it stays.
+func (r *renderer) referenceClauses() (string, error) {
+	if r.collecting {
+		return "", nil
+	}
+
+	var clauses strings.Builder
+
+	for ; r.rendered < len(r.referenceList); r.rendered++ {
+		reference := r.referenceList[r.rendered]
+		ownerRow, targetRow := r.rows[reference.ownerRow], r.rows[reference.targetRow]
+
+		on := r.quote(ownerRow.alias) + "." + r.quote(reference.foreignColumn) + " = " + r.quote(targetRow.alias) + "." + r.quote(reference.keyColumn)
+
+		if !r.ignoreFilters {
+			filter, hasFilter, err := r.queryFilter(reference.targetRow)
+			if err != nil {
+				return "", err
+			}
+
+			if hasFilter {
+				on += " AND " + filter
+			}
+		}
+
+		clauses.WriteString(" LEFT JOIN " + r.quote(targetRow.entity.Table) + " AS " + r.quote(targetRow.alias) + " ON (" + on + ")")
+	}
+
+	return clauses.String(), nil
 }
 
 // renderBody renders the body of a top-level lambda. Its parameter reads the
