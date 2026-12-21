@@ -84,6 +84,32 @@ Note these limits:
 - `SaveChanges` doesn't use the filter. A session that tracks a deleted row can still update it.
 - Deleting a row doesn't set the flag. To soft delete, set `Deleted` and save.
 
+## Alternate keys
+
+An alternate key is a field, or a group of fields, that no two rows share, besides the key. A relationship can point to it, so a foreign key holds a code or an email and not the number of the row:
+
+```go
+type Region struct {
+	ID     int
+	Code   string                `altkey:""`
+	Stores linq.OneToMany[Store] `fk:"RegionCode" principal:"Code"`
+}
+
+type Store struct {
+	ID         int
+	RegionCode string
+	Region     linq.ManyToOne[Region] `fk:"RegionCode" principal:"Code"`
+}
+```
+
+The tag `altkey:""` makes `Code` an alternate key. Fields that share a name, like `altkey:"name_year"`, make one key of several fields. In a configuration type, call `builder.HasAlternateKey(func(r Region) any { return r.Code })`, with a struct literal for several fields. `WithError` names the error of a duplicate, like it does for an [index](migrations.md#indexes).
+
+The tag `principal:"Code"`, or `HasPrincipalKey` on `HasMany` and `HasOne`, says that the foreign key points to `Code` and not to `ID`. It has to be the key or an alternate key of one field. Then migrations make the foreign key refer to `code`, and `Include`, a [navigation](navigation.md) in a lambda and a [session](sessions.md) match rows on `code`.
+
+Migrations create the alternate key as a unique index named `ak_regions_code`, because both databases accept an index as the target of a foreign key.
+
+Note that the foreign key is still found by name from the key. With a principal key, name it with the tag `fk` or `HasForeignKey`.
+
 ## Configuration types
 
 Put the mapping of a struct in a type of its own and apply it at startup:

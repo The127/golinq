@@ -339,7 +339,7 @@ func (r *renderer) followReference(owner binding, fieldName string) (binding, er
 	ownerRow := r.rows[owner.first]
 	targetRow := source{alias: r.newAlias(), entity: r.mapping.forType(target)}
 
-	keyColumn, err := targetRow.entity.keyColumn(target.Name())
+	keyColumn, err := r.mapping.principalColumn(ownerType, fieldName)
 	if err != nil {
 		return owner, fmt.Errorf("linq: %w", err)
 	}
@@ -851,7 +851,7 @@ func (r *renderer) renderNavigation(node Subquery, child source) (string, error)
 
 	ownerRow := r.rows[owner.first]
 
-	keyColumn, err := ownerRow.entity.keyColumn(ownerType.Name())
+	keyColumn, err := r.mapping.principalColumn(ownerType, node.Via.Name)
 	if err != nil {
 		return "", fmt.Errorf("linq: %w", err)
 	}

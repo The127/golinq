@@ -34,6 +34,13 @@ type ConstraintNamer interface {
 	IndexName(table string, columns []string) string
 }
 
+// AlternateKeyNamer is a ConstraintNamer that also names alternate keys. Without
+// it, an alternate key is named like an index.
+type AlternateKeyNamer interface {
+	// AlternateKeyName is the name of the unique key on columns of a table.
+	AlternateKeyName(table string, columns []string) string
+}
+
 // Case is how Naming writes the words of a name.
 type Case int
 
@@ -84,6 +91,11 @@ func (naming Naming) ForeignKeyName(table string, columns []string, referencedTa
 // IndexName implements ConstraintNamer. It is ix_table_columns, like ix_books_written_by.
 func (naming Naming) IndexName(table string, columns []string) string {
 	return constraintName(naming.prefix("ix"), table, columns)
+}
+
+// AlternateKeyName implements AlternateKeyNamer. It is ak_table_columns, like ak_users_email.
+func (naming Naming) AlternateKeyName(table string, columns []string) string {
+	return constraintName(naming.prefix("ak"), table, columns)
 }
 
 // prefix is in capitals if the names of the tables are, like PK_OrderLine.

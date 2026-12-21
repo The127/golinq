@@ -18,6 +18,8 @@ type navigationState struct {
 type link struct {
 	parent  *entry
 	foreign string
+	// principal is the field of the parent that the foreign key holds: its key, or an alternate key.
+	principal string
 }
 
 // navigationChange is a difference between a navigation field and what the
@@ -207,7 +209,7 @@ func (s *Session) applyAdditions(change navigationChange) error {
 			return err
 		}
 
-		if err := s.pointChildAt(childEntry, load.foreign, owner); err != nil {
+		if err := s.pointChildAt(childEntry, load.foreign, owner, load.ownerKey); err != nil {
 			return err
 		}
 	}
@@ -225,7 +227,7 @@ func (s *Session) applyRowChange(change navigationChange) error {
 			return err
 		}
 
-		return s.pointChildAt(owner, load.foreign, parent)
+		return s.pointChildAt(owner, load.foreign, parent, load.targetKey)
 	}
 
 	// The Row was cleared.
@@ -253,7 +255,7 @@ func (s *Session) applyRemovals(change navigationChange) error {
 		return nil
 	}
 
-	ownerKey := owner.pointer.Elem().Field(owner.facts.key.Index)
+	ownerKey := owner.pointer.Elem().FieldByName(load.ownerKey)
 
 	for _, child := range change.removed {
 		childEntry, tracked := s.byPointer[child.Interface()]
@@ -296,9 +298,9 @@ func (s *Session) trackedOrAdded(pointer reflect.Value) (*entry, error) {
 
 // pointChildAt writes the key of the parent into the foreign key of the child. If the
 // parent has no key yet, SaveChanges does it after it inserted the parent.
-func (s *Session) pointChildAt(child *entry, foreign string, parent *entry) error {
+func (s *Session) pointChildAt(child *entry, foreign string, parent *entry, principal string) error {
 	if !slices.ContainsFunc(child.links, func(other link) bool { return other.parent == parent && other.foreign == foreign }) {
-		child.links = append(child.links, link{parent: parent, foreign: foreign})
+		child.links = append(child.links, link{parent: parent, foreign: foreign, principal: principal})
 	}
 
 	return child.applyLinks()
@@ -307,7 +309,7 @@ func (s *Session) pointChildAt(child *entry, foreign string, parent *entry) erro
 // applyLinks writes the keys of the parents that have one.
 func (tracked *entry) applyLinks() error {
 	for _, link := range tracked.links {
-		key := link.parent.pointer.Elem().Field(link.parent.facts.key.Index)
+		key := link.parent.pointer.Elem().FieldByName(link.principal)
 		if key.IsZero() {
 			continue
 		}
@@ -316,7 +318,7 @@ func (tracked *entry) applyLinks() error {
 		if field.Kind() == reflect.Pointer {
 			pointed := reflect.New(field.Type().Elem())
 			if !key.Type().ConvertibleTo(pointed.Elem().Type()) {
-				return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.parent.facts.entity.Key, link.parent.facts.entityType.Name())
+				return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
 			}
 
 			pointed.Elem().Set(key.Convert(pointed.Elem().Type()))
@@ -326,7 +328,7 @@ func (tracked *entry) applyLinks() error {
 		}
 
 		if !key.Type().ConvertibleTo(field.Type()) {
-			return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.parent.facts.entity.Key, link.parent.facts.entityType.Name())
+			return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
 		}
 
 		field.Set(key.Convert(field.Type()))
