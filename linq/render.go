@@ -47,6 +47,9 @@ type renderer struct {
 	unqualified bool
 	// derived is set if the statement reads from the result of another query.
 	derived *derivation
+	// windowsAllowed is set while the column list and the ORDER BY render, the
+	// only places of a statement where SQL accepts a window function.
+	windowsAllowed bool
 	// scope and captured belong to the lambda that is being rendered.
 	scope    map[int]binding
 	captured []any
@@ -366,6 +369,8 @@ func (r *renderer) render(node Node) (string, error) {
 		return r.renderGroupKey(node)
 	case Aggregate:
 		return r.renderAggregate(node)
+	case WindowCall:
+		return r.renderWindowCall(node)
 	default:
 		return "", fmt.Errorf("linq: cannot render %T here", node)
 	}
@@ -723,6 +728,9 @@ func (r *renderer) whereClause(wheres []bound) (string, error) {
 }
 
 func (r *renderer) orderByClause(orders []order) (string, error) {
+	r.windowsAllowed = true
+	defer func() { r.windowsAllowed = false }()
+
 	keys := make([]string, len(orders))
 	for index, order := range orders {
 		key, err := r.renderBody(order.key)
@@ -899,4 +907,155 @@ func (r *renderer) renderAggregate(node Aggregate) (string, error) {
 	selected, err := r.render(node.Selector)
 
 	return function + "(" + selected + ")", err
+}
+
+var windowFunctions = map[WindowKind]string{
+	WindowRowNumber: "ROW_NUMBER", WindowRank: "RANK", WindowDenseRank: "DENSE_RANK", WindowPercentRank: "PERCENT_RANK",
+	WindowNtile: "NTILE", WindowCount: "COUNT", WindowSum: "SUM", WindowAvg: "AVG", WindowMin: "MIN", WindowMax: "MAX",
+	WindowLag: "LAG", WindowLead: "LEAD", WindowFirstValue: "FIRST_VALUE", WindowLastValue: "LAST_VALUE",
+}
+
+func (r *renderer) renderWindowCall(node WindowCall) (string, error) {
+	if !r.windowsAllowed {
+		return "", errors.New("linq: a window function can only be in a Select or an OrderBy. To filter by it, Select it first, and use Where after the Select")
+	}
+
+	arguments, err := r.windowArguments(node)
+	if err != nil {
+		return "", err
+	}
+
+	over, err := r.windowOver(node)
+	if err != nil {
+		return "", err
+	}
+
+	return windowFunctions[node.Kind] + "(" + arguments + ") OVER (" + over + ")", nil
+}
+
+func (r *renderer) windowArguments(node WindowCall) (string, error) {
+	var parts []string
+
+	if node.Arg != nil {
+		value, err := r.render(node.Arg)
+		if err != nil {
+			return "", err
+		}
+
+		parts = append(parts, value)
+	}
+
+	switch {
+	case node.Kind == WindowCount:
+		parts = append(parts, "*")
+	case node.Number != nil:
+		number, err := r.inlinedNumber(node.Number)
+		if err != nil {
+			return "", err
+		}
+
+		parts = append(parts, number)
+	}
+
+	return strings.Join(parts, ", "), nil
+}
+
+func (r *renderer) windowOver(node WindowCall) (string, error) {
+	var over []string
+
+	if len(node.Partition) > 0 {
+		keys := make([]string, len(node.Partition))
+
+		for index, partition := range node.Partition {
+			key, err := r.render(partition)
+			if err != nil {
+				return "", err
+			}
+
+			keys[index] = key
+		}
+
+		over = append(over, "PARTITION BY "+strings.Join(keys, ", "))
+	}
+
+	if len(node.Order) > 0 {
+		keys := make([]string, len(node.Order))
+
+		for index, order := range node.Order {
+			key, err := r.render(order.Key)
+			if err != nil {
+				return "", err
+			}
+
+			if order.Descending {
+				key += " DESC"
+			}
+
+			keys[index] = key
+		}
+
+		over = append(over, "ORDER BY "+strings.Join(keys, ", "))
+	}
+
+	if node.Frame != nil {
+		from, err := r.frameEdge(node.Frame.From)
+		if err != nil {
+			return "", err
+		}
+
+		to, err := r.frameEdge(node.Frame.To)
+		if err != nil {
+			return "", err
+		}
+
+		over = append(over, "ROWS BETWEEN "+from+" AND "+to)
+	}
+
+	return strings.Join(over, " "), nil
+}
+
+func (r *renderer) frameEdge(edge FrameEdge) (string, error) {
+	switch edge.Kind {
+	case FrameUnboundedPreceding:
+		return "UNBOUNDED PRECEDING", nil
+	case FrameCurrentRow:
+		return "CURRENT ROW", nil
+	case FrameUnboundedFollowing:
+		return "UNBOUNDED FOLLOWING", nil
+	case FramePreceding, FrameFollowing:
+		number, err := r.inlinedNumber(edge.Offset)
+		if err != nil {
+			return "", err
+		}
+
+		if edge.Kind == FramePreceding {
+			return number + " PRECEDING", nil
+		}
+
+		return number + " FOLLOWING", nil
+	}
+
+	return "", fmt.Errorf("linq: unknown end of a frame %d", edge.Kind)
+}
+
+// inlinedNumber writes a whole number into the SQL. The offset of a frame and the
+// count of NTILE can't be arguments on MySQL.
+func (r *renderer) inlinedNumber(node Node) (string, error) {
+	var value any
+
+	switch node := node.(type) {
+	case Const:
+		value = node.Value
+	case Param:
+		value = r.captured[node.Index]
+	default:
+		return "", errors.New("linq: a number of a window function must be a constant or a variable, not a column")
+	}
+
+	number := reflect.ValueOf(value)
+	if !number.IsValid() || !number.CanInt() || number.Int() < 0 {
+		return "", fmt.Errorf("linq: a number of a window function must be a whole number from 0 up, got %v", value)
+	}
+
+	return strconv.FormatInt(number.Int(), 10), nil
 }

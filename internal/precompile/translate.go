@@ -189,7 +189,7 @@ func (t *translator) isSubqueryCall(call *ast.CallExpr) bool {
 	}
 
 	switch receiverName(function) {
-	case "Query", "DB", "OneToMany":
+	case "Query", "DB", "OneToMany", "Window":
 		return true
 	}
 
@@ -422,8 +422,11 @@ func (t *translator) binary(expr *ast.BinaryExpr) (string, error) {
 
 func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	if function := t.linqFunction(expr); function != nil {
-		if receiverName(function) == "Group" {
+		switch receiverName(function) {
+		case "Group":
 			return t.groupAggregate(expr, function)
+		case "Window":
+			return t.windowCall(expr, function)
 		}
 
 		return t.subquery(expr, function)
@@ -719,4 +722,175 @@ func (t *translator) subqueryLambda(expr ast.Expr, source int) (string, error) {
 
 func (t *translator) errorf(at ast.Node, format string, arguments ...any) error {
 	return fmt.Errorf("%s: golinq: %s", t.fileSet.Position(at.Pos()), fmt.Sprintf(format, arguments...))
+}
+
+// windowKinds maps the methods that end a window function to constants of package linq.
+var windowKinds = map[string]string{
+	"RowNumber": "WindowRowNumber", "Rank": "WindowRank", "DenseRank": "WindowDenseRank", "PercentRank": "WindowPercentRank",
+	"Ntile": "WindowNtile", "Count": "WindowCount", "Sum": "WindowSum", "Avg": "WindowAvg", "Min": "WindowMin", "Max": "WindowMax",
+	"Lag": "WindowLag", "Lead": "WindowLead", "FirstValue": "WindowFirstValue", "LastValue": "WindowLastValue",
+}
+
+// windowCall reads linq.Over().PartitionBy(o.UserID).OrderBy(o.Total).RowNumber()
+// and the like. The method at the end says the function, and the calls before it say the window.
+func (t *translator) windowCall(call *ast.CallExpr, function *types.Func) (string, error) {
+	kind, known := windowKinds[function.Name()]
+	if !known {
+		return "", t.errorf(call, "%s doesn't end a window function. End it with RowNumber, Rank, DenseRank, PercentRank, Ntile, Count, Sum, Avg, Min, Max, Lag, Lead, FirstValue or LastValue", function.Name())
+	}
+
+	parts := []string{fmt.Sprintf("Kind: %s.%s", t.qualifier, kind)}
+
+	// The arguments of the function: the value it reads, and a number for Ntile, Lag and Lead.
+	var arguments []ast.Expr
+
+	switch function.Name() {
+	case "Ntile":
+		number, err := t.node(call.Args[0])
+		if err != nil {
+			return "", err
+		}
+
+		parts = append(parts, "Number: "+number)
+	case "Lag", "Lead":
+		arguments = call.Args[:1]
+
+		number, err := t.node(call.Args[1])
+		if err != nil {
+			return "", err
+		}
+
+		parts = append(parts, "Number: "+number)
+	case "Sum", "Avg", "Min", "Max", "FirstValue", "LastValue":
+		arguments = call.Args[:1]
+	}
+
+	for _, argument := range arguments {
+		value, err := t.node(argument)
+		if err != nil {
+			return "", err
+		}
+
+		parts = append(parts, "Arg: "+value)
+	}
+
+	spec, err := t.windowSpec(methodReceiver(call))
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%s.WindowCall{%s}", t.qualifier, strings.Join(append(parts, spec...), ", ")), nil
+}
+
+// windowSpec walks the calls of a window back to Over, and returns the pieces of the OVER.
+func (t *translator) windowSpec(expr ast.Expr) ([]string, error) {
+	var (
+		partitions, orders []string
+		frame              string
+	)
+
+	for {
+		call, isCall := ast.Unparen(expr).(*ast.CallExpr)
+		if !isCall {
+			return nil, t.errorf(expr, "write the whole window in the lambda, starting with linq.Over(), because the lambda can't use a variable")
+		}
+
+		function := t.linqFunction(call)
+		if function == nil {
+			return nil, t.errorf(call, "a window starts with linq.Over()")
+		}
+
+		if receiverName(function) == "" && function.Name() == "Over" {
+			break
+		}
+
+		switch function.Name() {
+		case "PartitionBy":
+			if call.Ellipsis.IsValid() {
+				return nil, t.errorf(call, "list the values of PartitionBy one by one")
+			}
+
+			keys := make([]string, len(call.Args))
+
+			for index, argument := range call.Args {
+				key, err := t.node(argument)
+				if err != nil {
+					return nil, err
+				}
+
+				keys[index] = key
+			}
+
+			partitions = append(keys, partitions...)
+		case "OrderBy", "OrderByDescending":
+			key, err := t.node(call.Args[0])
+			if err != nil {
+				return nil, err
+			}
+
+			orders = append([]string{fmt.Sprintf("{Key: %s, Descending: %t}", key, function.Name() == "OrderByDescending")}, orders...)
+		case "Rows":
+			var err error
+			if frame, err = t.windowFrame(call); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, t.errorf(call, "%s can't be in the middle of a window. Use PartitionBy, OrderBy, OrderByDescending or Rows", function.Name())
+		}
+
+		expr = methodReceiver(call)
+	}
+
+	var spec []string
+
+	if len(partitions) > 0 {
+		spec = append(spec, fmt.Sprintf("Partition: []%s.Node{%s}", t.qualifier, strings.Join(partitions, ", ")))
+	}
+
+	if len(orders) > 0 {
+		spec = append(spec, fmt.Sprintf("Order: []%s.WindowOrder{%s}", t.qualifier, strings.Join(orders, ", ")))
+	}
+
+	if frame != "" {
+		spec = append(spec, frame)
+	}
+
+	return spec, nil
+}
+
+func (t *translator) windowFrame(call *ast.CallExpr) (string, error) {
+	from, err := t.frameEdge(call.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	to, err := t.frameEdge(call.Args[1])
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("Frame: &%s.WindowFrame{From: %s, To: %s}", t.qualifier, from, to), nil
+}
+
+// frameEdge reads linq.UnboundedPreceding, linq.CurrentRow, linq.UnboundedFollowing, linq.Preceding(2) or linq.Following(2).
+func (t *translator) frameEdge(expr ast.Expr) (string, error) {
+	switch expr := ast.Unparen(expr).(type) {
+	case *ast.SelectorExpr:
+		kinds := map[string]string{"UnboundedPreceding": "FrameUnboundedPreceding", "CurrentRow": "FrameCurrentRow", "UnboundedFollowing": "FrameUnboundedFollowing"}
+		if variable, isVariable := t.info.Uses[expr.Sel].(*types.Var); isVariable && variable.Pkg() != nil && variable.Pkg().Path() == linqPackagePath && kinds[variable.Name()] != "" {
+			return fmt.Sprintf("%s.FrameEdge{Kind: %s.%s}", t.qualifier, t.qualifier, kinds[variable.Name()]), nil
+		}
+	case *ast.CallExpr:
+		function := t.linqFunction(expr)
+		if function != nil && (function.Name() == "Preceding" || function.Name() == "Following") {
+			offset, err := t.node(expr.Args[0])
+			if err != nil {
+				return "", err
+			}
+
+			return fmt.Sprintf("%s.FrameEdge{Kind: %s.Frame%s, Offset: %s}", t.qualifier, t.qualifier, function.Name(), offset), nil
+		}
+	}
+
+	return "", t.errorf(expr, "an end of a frame is linq.UnboundedPreceding, linq.Preceding(n), linq.CurrentRow, linq.Following(n) or linq.UnboundedFollowing")
 }

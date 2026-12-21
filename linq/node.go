@@ -156,6 +156,67 @@ type Absent struct {
 	Path   []string
 }
 
+// WindowKind says which window function a WindowCall is.
+type WindowKind int
+
+// The window functions.
+const (
+	WindowRowNumber WindowKind = iota + 1
+	WindowRank
+	WindowDenseRank
+	WindowPercentRank
+	WindowNtile
+	WindowCount
+	WindowSum
+	WindowAvg
+	WindowMin
+	WindowMax
+	WindowLag
+	WindowLead
+	WindowFirstValue
+	WindowLastValue
+)
+
+// WindowOrder is one key of the ORDER BY of a window.
+type WindowOrder struct {
+	Key        Node
+	Descending bool
+}
+
+// FrameKind says where one end of a window frame is.
+type FrameKind int
+
+// The ends of a frame.
+const (
+	FrameUnboundedPreceding FrameKind = iota + 1
+	FramePreceding
+	FrameCurrentRow
+	FrameFollowing
+	FrameUnboundedFollowing
+)
+
+// FrameEdge is one end of a window frame. Offset is the number of rows for
+// FramePreceding and FrameFollowing, a Const or a Param.
+type FrameEdge struct {
+	Kind   FrameKind
+	Offset Node
+}
+
+// WindowFrame is the ROWS BETWEEN of a window.
+type WindowFrame struct{ From, To FrameEdge }
+
+// WindowCall is a window function with its OVER. Arg is the value it reads,
+// like the column to add up. Number is the count of NTILE, or the offset of
+// LAG and LEAD, a Const or a Param.
+type WindowCall struct {
+	Kind      WindowKind
+	Arg       Node
+	Number    Node
+	Partition []Node
+	Order     []WindowOrder
+	Frame     *WindowFrame
+}
+
 // Projection is the result of a Select lambda that returns a struct literal.
 type Projection struct{ Items []ProjectionItem }
 
@@ -176,5 +237,6 @@ func (Apply) isNode()      {}
 func (Absent) isNode()     {}
 func (GroupKey) isNode()   {}
 func (Aggregate) isNode()  {}
+func (WindowCall) isNode() {}
 func (Call) isNode()       {}
 func (Projection) isNode() {}

@@ -551,12 +551,22 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 	switch {
 	case selectList != nil:
 		var err error
-		if columns, err = selectList(r); err != nil {
+
+		r.windowsAllowed = true
+		columns, err = selectList(r)
+		r.windowsAllowed = false
+
+		if err != nil {
 			return "", nil, err
 		}
 	case state.projection != nil:
 		var err error
-		if columns, err = state.projectionList(r, false); err != nil {
+
+		r.windowsAllowed = true
+		columns, err = state.projectionList(r, false)
+		r.windowsAllowed = false
+
+		if err != nil {
 			return "", nil, err
 		}
 	}
