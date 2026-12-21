@@ -166,6 +166,7 @@ To run code before, inside or after every `SaveChanges`, like setting `UpdatedAt
 
 ## What a session doesn't do
 
+- It doesn't know about rows that [`ExecuteUpdate` and `ExecuteDelete`](queries/bulk.md) change, because they don't load them.
 - It doesn't track keyless entities, or entities with a composite key. golinq has no composite keys in the mapping yet.
 - It doesn't follow a navigation property of a query that didn't go through `session.Source`, because those rows aren't tracked.
 - It can't change a key. If the key of a tracked entity changes, `SaveChanges` returns an error. Remove the entity and add a new one.
