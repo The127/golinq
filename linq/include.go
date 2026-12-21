@@ -70,6 +70,8 @@ type includeLoad struct {
 	// ownerKey and targetKey are the names of the key fields of both structs.
 	ownerKey, targetKey string
 	deeper              []*includeLoad
+	// ignoreFilters leaves out the query filter of the target.
+	ignoreFilters bool
 }
 
 func (q Query[T]) planIncludes() ([]*includeLoad, error) {
@@ -117,6 +119,7 @@ func (q Query[T]) planIncludes() ([]*includeLoad, error) {
 			*siblings = append(*siblings, load)
 		}
 
+		load.ignoreFilters = q.ignoreFilters
 		last = load
 	}
 
@@ -193,7 +196,7 @@ func (db *DB) loadCollection(ctx context.Context, owners reflect.Value, load *in
 		return err
 	}
 
-	related, err := db.readRelated(ctx, load.target, load.foreign, keys, track)
+	related, err := db.readRelated(ctx, load, load.foreign, keys, track)
 	if err != nil {
 		return err
 	}
@@ -244,7 +247,7 @@ func (db *DB) loadReference(ctx context.Context, owners reflect.Value, load *inc
 		return nil
 	}
 
-	related, err := db.readRelated(ctx, load.target, load.targetKey, keys, track)
+	related, err := db.readRelated(ctx, load, load.targetKey, keys, track)
 	if err != nil {
 		return err
 	}
@@ -323,7 +326,8 @@ func keyOf(value reflect.Value) (string, bool) {
 
 // readRelated reads the rows of an entity whose column has one of the keys, in
 // chunks that keep the number of arguments small. It returns a slice of pointers to the entity.
-func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldName string, keys []any, track tracker) (reflect.Value, error) {
+func (db *DB) readRelated(ctx context.Context, load *includeLoad, fieldName string, keys []any, track tracker) (reflect.Value, error) {
+	entityType := load.target
 	entity := db.mapping.forType(entityType)
 
 	column, found := entity.column(fieldName)
@@ -350,9 +354,25 @@ func (db *DB) readRelated(ctx context.Context, entityType reflect.Type, fieldNam
 			placeholders[index] = db.dialect.Placeholder(index + 1)
 		}
 
+		arguments := argumentsFor(db.dialect, chunk)
+		condition, alias := quote(column)+" IN ("+strings.Join(placeholders, ", ")+")", ""
+
+		if entity.QueryFilter != nil && !load.ignoreFilters {
+			filter := newRenderer(db.dialect, db.mapping, entity)
+			filter.args = arguments
+
+			rendered, err := filter.renderBodyAt(*entity.QueryFilter, 0)
+			if err != nil {
+				return reflect.Value{}, err
+			}
+
+			// The filter writes its columns with the alias of the table.
+			condition, arguments, alias = condition+" AND "+rendered, filter.args, " AS "+quote(filter.rows[0].alias)
+		}
+
 		statement := "SELECT " + strings.Join(columns, ", ") + " FROM " + quote(entity.Table) +
-			" WHERE " + quote(column) + " IN (" + strings.Join(placeholders, ", ") + ")" + orderBy
-		if err := db.scanEntities(ctx, entity, entityType, statement, argumentsFor(db.dialect, chunk), track, &result); err != nil {
+			alias + " WHERE " + condition + orderBy
+		if err := db.scanEntities(ctx, entity, entityType, statement, arguments, track, &result); err != nil {
 			return reflect.Value{}, err
 		}
 	}

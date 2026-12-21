@@ -37,6 +37,8 @@ type renderer struct {
 	referenceJoins   string
 	topLevel         map[int]bool
 	refusedReference string
+	// ignoreFilters leaves out the query filter of the main entity.
+	ignoreFilters bool
 	// inlineNumbers is set while the key of a group renders. The key is in the
 	// column list and in GROUP BY, and the database only sees them as the same
 	// expression if the numbers in them are not arguments.
@@ -143,6 +145,17 @@ func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 	conditions, err := r.keyConditions(join, innerRow)
 	if err != nil {
 		return "", err
+	}
+
+	if !join.ignoreFilters {
+		filter, hasFilter, err := r.queryFilter(innerRow)
+		if err != nil {
+			return "", err
+		}
+
+		if hasFilter {
+			conditions = append(conditions, filter)
+		}
 	}
 
 	for _, where := range join.innerWheres {
@@ -698,6 +711,15 @@ func (r *renderer) subquerySelected(node Subquery) (string, error) {
 func (r *renderer) subqueryConditions(node Subquery, subquerySource source) ([]string, error) {
 	var conditions []string
 
+	filter, hasFilter, err := r.queryFilter(r.scope[node.Source].first)
+	if err != nil {
+		return nil, err
+	}
+
+	if hasFilter {
+		conditions = append(conditions, filter)
+	}
+
 	if node.Via.Name != "" {
 		link, err := r.renderNavigation(node, subquerySource)
 		if err != nil {
@@ -719,15 +741,42 @@ func (r *renderer) subqueryConditions(node Subquery, subquerySource source) ([]s
 	return conditions, nil
 }
 
+// queryFilter renders the filter of the entity of rows[row]. It says false if the entity has none.
+func (r *renderer) queryFilter(row int) (condition string, hasFilter bool, err error) {
+	filter := r.rows[row].entity.QueryFilter
+	if filter == nil {
+		return "", false, nil
+	}
+
+	outerScope, outerCaptured := r.scope, r.captured
+	defer func() { r.scope, r.captured = outerScope, outerCaptured }()
+
+	condition, err = r.renderBodyAt(*filter, row)
+
+	return condition, true, err
+}
+
 func (r *renderer) whereClause(wheres []bound) (string, error) {
-	conditions := make([]string, len(wheres))
-	for index, where := range wheres {
+	var conditions []string
+
+	if !r.ignoreFilters {
+		filter, hasFilter, err := r.queryFilter(0)
+		if err != nil {
+			return "", err
+		}
+
+		if hasFilter {
+			conditions = append(conditions, filter)
+		}
+	}
+
+	for _, where := range wheres {
 		condition, err := r.renderBody(where)
 		if err != nil {
 			return "", err
 		}
 
-		conditions[index] = condition
+		conditions = append(conditions, condition)
 	}
 
 	if len(conditions) == 0 {

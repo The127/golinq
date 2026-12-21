@@ -30,6 +30,8 @@ type EntityMap struct {
 	ForeignKeyNames map[string]string
 	// PrimaryKeyName is the name of the primary key constraint. Without one, the NamingStrategy chooses.
 	PrimaryKeyName string
+	// QueryFilter is a condition that every query on the entity gets, like "not deleted".
+	QueryFilter *bound
 	// Checks are the CHECK constraints that migrations create.
 	Checks []CheckMap
 	// ForeignKeyErrors hold, for each navigation field, the error that a violation of its foreign key becomes.
