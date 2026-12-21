@@ -75,12 +75,21 @@ const (
 	FuncHasSuffix
 	FuncToLower
 	FuncToUpper
+	FuncLike
 )
 
 // Call applies a known function to its arguments.
 type Call struct {
 	Func Function
 	Args []Node
+}
+
+// DialectCall is a function that only some databases have, like linqpq.ILike.
+// Package and Name say which one. The dialect writes the SQL.
+type DialectCall struct {
+	Package string
+	Name    string
+	Args    []Node
 }
 
 // InList tests whether a value is one of the elements of a captured slice.
@@ -226,17 +235,18 @@ type ProjectionItem struct {
 	Value Node
 }
 
-func (Field) isNode()      {}
-func (Const) isNode()      {}
-func (Param) isNode()      {}
-func (Binary) isNode()     {}
-func (Not) isNode()        {}
-func (InList) isNode()     {}
-func (Subquery) isNode()   {}
-func (Apply) isNode()      {}
-func (Absent) isNode()     {}
-func (GroupKey) isNode()   {}
-func (Aggregate) isNode()  {}
-func (WindowCall) isNode() {}
-func (Call) isNode()       {}
-func (Projection) isNode() {}
+func (Field) isNode()       {}
+func (Const) isNode()       {}
+func (Param) isNode()       {}
+func (Binary) isNode()      {}
+func (Not) isNode()         {}
+func (InList) isNode()      {}
+func (Subquery) isNode()    {}
+func (Apply) isNode()       {}
+func (Absent) isNode()      {}
+func (GroupKey) isNode()    {}
+func (Aggregate) isNode()   {}
+func (WindowCall) isNode()  {}
+func (Call) isNode()        {}
+func (DialectCall) isNode() {}
+func (Projection) isNode()  {}

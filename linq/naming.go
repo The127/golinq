@@ -138,6 +138,26 @@ func (naming Case) write(name string) string {
 // Option changes how Open sets up a DB.
 type Option func(*DB)
 
+// WithFunction teaches the DB the SQL of a function of a package that has
+// GolinqSQLFunctions, like a function of your own that wraps a function of
+// your database:
+//
+//	linq.Open(conn, dialect, linq.WithFunction("myfuncs", "Soundex", func(arguments []string) string {
+//		return "SOUNDEX(" + arguments[0] + ")"
+//	}))
+//
+// The arguments are SQL that is rendered already, with the values as query
+// arguments. A function that the DB knows wins over the one of the dialect.
+func WithFunction(pkg, name string, render func(arguments []string) string) Option {
+	return func(db *DB) {
+		if db.functions == nil {
+			db.functions = map[string]func(arguments []string) string{}
+		}
+
+		db.functions[pkg+"."+name] = render
+	}
+}
+
 // WithNamingStrategy sets how tables and columns are named. The default is Naming{}.
 func WithNamingStrategy(strategy NamingStrategy) Option {
 	return func(db *DB) {

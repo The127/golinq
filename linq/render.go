@@ -47,6 +47,8 @@ type renderer struct {
 	unqualified bool
 	// derived is set if the statement reads from the result of another query.
 	derived *derivation
+	// functions are the SQL functions of the DB, see WithFunction.
+	functions map[string]func(arguments []string) string
 	// windowsAllowed is set while the column list and the ORDER BY render, the
 	// only places of a statement where SQL accepts a window function.
 	windowsAllowed bool
@@ -371,6 +373,8 @@ func (r *renderer) render(node Node) (string, error) {
 		return r.renderAggregate(node)
 	case WindowCall:
 		return r.renderWindowCall(node)
+	case DialectCall:
+		return r.renderDialectCall(node)
 	default:
 		return "", fmt.Errorf("linq: cannot render %T here", node)
 	}
@@ -503,6 +507,8 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		return "UPPER(" + operand + ")", err
 	case FuncContains, FuncHasPrefix, FuncHasSuffix:
 		return r.renderLike(node)
+	case FuncLike:
+		return r.renderPatternLike(node)
 	}
 
 	return "", fmt.Errorf("linq: unknown function %d", node.Func)
@@ -1058,4 +1064,45 @@ func (r *renderer) inlinedNumber(node Node) (string, error) {
 	}
 
 	return strconv.FormatInt(number.Int(), 10), nil
+}
+
+// renderPatternLike writes linq.Like. The pattern is the text of the caller, so
+// its wildcards work, and ! escapes them.
+func (r *renderer) renderPatternLike(node Call) (string, error) {
+	operand, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	pattern, err := r.render(node.Args[1])
+	if err != nil {
+		return "", err
+	}
+
+	return "(" + operand + " LIKE " + pattern + " ESCAPE '" + likeEscape + "')", nil
+}
+
+func (r *renderer) renderDialectCall(node DialectCall) (string, error) {
+	arguments := make([]string, len(node.Args))
+
+	for index, argument := range node.Args {
+		rendered, err := r.render(argument)
+		if err != nil {
+			return "", err
+		}
+
+		arguments[index] = rendered
+	}
+
+	if render, registered := r.functions[node.Package+"."+node.Name]; registered {
+		return render(arguments), nil
+	}
+
+	if dialect, hasFunctions := r.dialect.(FunctionDialect); hasFunctions {
+		if sql, known := dialect.RenderFunction(node.Package, node.Name, arguments); known {
+			return sql, nil
+		}
+	}
+
+	return "", fmt.Errorf("linq: %s.%s has no SQL for this database. The functions of linqpq only work on PostgreSQL. For your own, give the dialect a RenderFunction or use linq.WithFunction", node.Package, node.Name)
 }

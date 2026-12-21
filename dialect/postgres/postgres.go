@@ -49,3 +49,14 @@ func (Dialect) Paging(take, skip *int) string {
 
 	return clause
 }
+
+// RenderFunction writes the functions of package linqpq.
+func (Dialect) RenderFunction(pkg, name string, arguments []string) (string, bool) {
+	if pkg == "linqpq" && name == "ILike" {
+		return "(" + arguments[0] + " ILIKE " + arguments[1] + " ESCAPE '!')", true
+	}
+
+	return "", false
+}
+
+var _ linq.FunctionDialect = Dialect{}
