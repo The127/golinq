@@ -16,7 +16,7 @@ To search for a text that someone typed, escape its wildcards. `!` is the escape
 Where(func(u User) bool { return linq.Like(u.Name, "%"+linq.EscapeLike(typed)+"%") })
 ```
 
-If you only need "contains", "starts with" or "ends with", `strings.Contains`, `strings.HasPrefix` and `strings.HasSuffix` escape the text already.
+If you only need "contains", "starts with" or "ends with", `strings.Contains`, `strings.HasPrefix` and `strings.HasSuffix` escape the text already, also if it is a column.
 
 Whether `Like` ignores the case depends on the database. PostgreSQL tells `A` from `a`. MySQL doesn't with most collations. To ignore the case everywhere, use `linq.ILike`. It takes the same pattern, and it lowers both sides, so an index on the column isn't used:
 
