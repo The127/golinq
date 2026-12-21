@@ -177,3 +177,43 @@ func TestAFunctionOfYourOwnPackageGetsTheSQLYouRegister(t *testing.T) {
 		})
 	}
 }
+
+func TestILikeIgnoresTheCaseOnEveryDatabase(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+			typed := "_OB"
+
+			// act
+			prefix, prefixError := db.Source[User]().Where(func(u User) bool { return linq.ILike(u.Name, "a%") }).ToList(ctx)
+			captured, capturedError := db.Source[User]().Where(func(u User) bool { return linq.ILike(u.Name, typed) }).ToList(ctx)
+			other, otherError := db.Source[User]().Where(func(u User) bool { return !linq.ILike(u.Name, "%E") }).OrderBy(func(u User) any { return u.ID }).ToList(ctx)
+
+			// assert
+			for _, err := range []error{prefixError, capturedError, otherError} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if !slices.Equal(userNames(prefix), []string{"Ann"}) || !slices.Equal(userNames(captured), []string{"Bob"}) || !slices.Equal(userNames(other), []string{"Ann", "Bob", "Cid"}) {
+				t.Errorf("got %v, %v and %v", userNames(prefix), userNames(captured), userNames(other))
+			}
+		})
+	}
+}
+
+func TestILikeLowersBothSidesSoTheCollationDoesNotMatter(t *testing.T) {
+	// arrange
+	db := fixtures[1].withoutConnection()
+
+	// act
+	statement, arguments, err := db.Source[User]().Where(func(u User) bool { return linq.ILike(u.Name, "a%") }).ToSQL()
+
+	// assert
+	if want := "WHERE (LOWER(`t0`.`name`) LIKE LOWER(?) ESCAPE '!')"; err != nil || !strings.HasSuffix(statement, want) || !slices.Equal(arguments, []any{"a%"}) {
+		t.Errorf("got %s %v and %v, want it to end with %s", statement, arguments, err, want)
+	}
+}

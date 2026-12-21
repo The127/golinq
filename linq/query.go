@@ -701,8 +701,13 @@ func pointersTo[T any](rows []T) reflect.Value {
 // Like is true if the text matches the pattern, in a lambda. In the pattern, %
 // stands for any text and _ for one character. Escape one of them with !. The
 // case follows the column: PostgreSQL tells A from a, and MySQL doesn't with most collations.
-// Use linqpq.ILike for PostgreSQL to ignore the case.
+// Use ILike to ignore the case on every database.
 func Like(_, _ string) bool { panic(outsideLambda) }
+
+// ILike is like Like, but ignores the case on every database. It lowers both
+// sides, so an index on the column isn't used. PostgreSQL has linqpq.ILike, which is its
+// own operator and can use a trigram index.
+func ILike(_, _ string) bool { panic(outsideLambda) }
 
 // JSONContains is true if the JSON column holds the document, in a lambda. A
 // document holds another if every key and value of the other is in it, and

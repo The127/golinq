@@ -548,6 +548,8 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		return r.renderLike(node)
 	case FuncLike:
 		return r.renderPatternLike(node)
+	case FuncILike:
+		return r.renderCaseInsensitiveLike(node)
 	case FuncJSONContains:
 		return r.renderJSONContains(node)
 	}
@@ -1157,6 +1159,22 @@ func (r *renderer) renderPatternLike(node Call) (string, error) {
 	}
 
 	return "(" + operand + " LIKE " + pattern + " ESCAPE '" + likeEscape + "')", nil
+}
+
+// renderCaseInsensitiveLike lowers both sides, because the case of a plain LIKE follows the
+// collation of the column on MySQL and is fixed on the other databases.
+func (r *renderer) renderCaseInsensitiveLike(node Call) (string, error) {
+	operand, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	pattern, err := r.render(node.Args[1])
+	if err != nil {
+		return "", err
+	}
+
+	return "(LOWER(" + operand + ") LIKE LOWER(" + pattern + ") ESCAPE '" + likeEscape + "')", nil
 }
 
 func (r *renderer) renderDialectCall(node DialectCall) (string, error) {
