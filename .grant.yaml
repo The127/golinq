@@ -2,9 +2,6 @@ require-license: true
 require-known-license: true
 
 allow:
-  - AGPL-3.0
-  - AGPL-3.0-only
-  - AGPL-3.0-or-later
   - Apache-2.0
   - BSD-2-Clause
   - BSD-3-Clause
