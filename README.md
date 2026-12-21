@@ -32,4 +32,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [development page](https://the127
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE).

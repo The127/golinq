@@ -27,11 +27,10 @@ Pull requests are rebase-merged, so every commit lands on `main` as it is. Squas
 
 ## License
 
-golinq is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). Don't add license or copyright headers to files. `REUSE.toml` sets the license of every file, and `just reuse` checks it.
+golinq is licensed under the [Apache License 2.0](LICENSE). Don't add license or copyright headers to files. `REUSE.toml` sets the license of every file, and `just reuse` checks it.
 
-Dependencies linked into the `golinq` binary need an AGPL-compatible license:
+Dependencies linked into the `golinq` binary need a license that lets the binary stay Apache-2.0. The AGPL, GPL and LGPL would change the license of the binary, so they are not allowed. These are:
 
-- AGPL-3.0
 - Apache-2.0
 - BSD-2-Clause
 - BSD-3-Clause
