@@ -54,9 +54,12 @@ func(p Price) stockKey { return stockKey{Sku: p.Sku, Warehouse: p.Warehouse} },
 ```
 
 You can filter each query before the join, like `db.Source[Order]().Where(...)`.
-Only `Where` is allowed there, because order and paging of one side can't be written correctly
-next to the join. Put them after it. For a left join, the conditions go into the `ON` clause,
-so they decide what matches and don't remove users.
+For a left join, the conditions go into the `ON` clause, so they decide what matches and don't remove users.
+
+Each query can also have `OrderBy`, `Skip` and `Take` before the join. They belong to that query alone:
+`db.Source[Order]().OrderByDescending(...).Take(5)` joins the five biggest orders, and a user without one of them has no match.
+golinq writes such a query as a subquery in the join. To order or page the joined rows, call `OrderBy`, `Skip` and `Take` after the `Join`.
+A query that has a join already can't have `Skip` or `Take` before the next `Join`, because it isn't clear which rows they count. Put them after the last one.
 
 ## Joining a query after Select
 
@@ -80,4 +83,4 @@ rows, err := linq.Join(db.Source[User](), totals,
 	ToList(ctx)
 ```
 
-The `Select` has to return a struct with keyed fields, like in [going on after Select](index.md#going-on-after-select). The same limit as above holds: after the `Select` of the joined side, only `Where` is allowed.
+The `Select` has to return a struct with keyed fields, like in [going on after Select](index.md#going-on-after-select). The same holds for `OrderBy`, `Skip` and `Take` after the `Select`.

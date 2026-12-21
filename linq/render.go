@@ -190,7 +190,7 @@ func (r *renderer) joinClause(join *joinSpec, innerRow int) (string, error) {
 		return "", err
 	}
 
-	if !join.ignoreFilters {
+	if !join.ignoreFilters && !join.ownTable {
 		filter, hasFilter, err := r.queryFilter(innerRow)
 		if err != nil {
 			return "", err
@@ -860,7 +860,7 @@ func (r *renderer) queryFilter(row int) (condition string, hasFilter bool, err e
 func (r *renderer) whereClause(wheres []bound) (string, error) {
 	var conditions []string
 
-	if !r.ignoreFilters {
+	if !r.ignoreFilters && (r.derived == nil || !r.derived.wrapsEntity) {
 		filter, hasFilter, err := r.queryFilter(0)
 		if err != nil {
 			return "", err

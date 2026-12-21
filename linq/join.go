@@ -27,12 +27,14 @@ import (
 // need the same method, and so on without end.
 //
 // A key is one value, or a struct literal with keyed fields for a composite key.
-// The inner query can only have Where, because its order and paging can't be
-// written correctly next to a join. Put them after the Join.
+// Each query can have Where, OrderBy, Skip and Take before the join. They apply
+// to that query alone, so Take(5) joins the first five rows of it. golinq writes
+// a query with an order or paging as a subquery in the join. To order or page the
+// joined rows, write the call after the Join.
 func Join[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
-	q = q.over()
+	q = q.over().beforeJoin()
 
 	return Query[Pair[T, U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, U]](), inner.over().queryState, false, outer, innerBound)}
 }
@@ -45,9 +47,37 @@ func Join[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Que
 func LeftJoin[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, *U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
-	q = q.over()
+	q = q.over().beforeJoin()
 
 	return Query[Pair[T, *U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, *U]](), inner.over().queryState, true, outer, innerBound)}
+}
+
+// beforeJoin makes a query that has paging a table of its own. Otherwise the paging would
+// count the joined rows and not the rows of this query. A query that has joins can't be one.
+func (q Query[T]) beforeJoin() Query[T] {
+	if q.skip == nil && q.take == nil {
+		return q
+	}
+
+	if len(q.joins) > 0 {
+		q.problem = "Skip and Take before a Join count the rows of the first query, and this query has joins already. Put them after the last Join"
+		return q
+	}
+
+	q.queryState = q.asTable()
+
+	return q
+}
+
+// asTable returns a query that reads the rows of this one as a derived table, with its conditions,
+// order and paging inside. It has the same entity, so it reads the same fields.
+func (state queryState) asTable() queryState {
+	entity := state.derivedEntity()
+	if entity == nil {
+		entity = state.db.mapping.forType(leafTypes(state.entityType)[0])
+	}
+
+	return queryState{db: state.db, entityType: state.entityType, derived: &derivation{inner: state, entity: entity, wrapsEntity: true}}
 }
 
 // withJoin returns the state with one more join. The rows are then of type shape.
@@ -68,7 +98,8 @@ func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable 
 	case len(inner.joins) > 0:
 		spec.problem = "the inner query of a join can't have a join of its own"
 	case len(inner.orders) > 0 || inner.skip != nil || inner.take != nil:
-		spec.problem = "the inner query of a join can only have Where. Put OrderBy, Skip and Take after the join"
+		// The order and the paging belong to the inner query, so it is a table of its own, with its filters and conditions.
+		spec.derived, spec.innerWheres, spec.ownTable = inner.asTable().derived, nil, true
 	}
 
 	state.joins = append(slices.Clone(state.joins), spec)
