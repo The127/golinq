@@ -670,8 +670,9 @@ func (r *renderer) renderLike(node Call) (string, error) {
 	return "(" + operand + " LIKE " + pattern + " ESCAPE '" + likeEscape + "')", nil
 }
 
-// renderLikeText escapes the wildcards of a text we know before the query runs,
-// so searching for "50%" finds a percent sign. A column can't be escaped this way.
+// renderLikeText escapes the wildcards of the searched text, so searching for "50%" finds a percent
+// sign. A text we know before the query runs is escaped in Go. A column or another expression is
+// escaped by the database with REPLACE, which all of them have.
 func (r *renderer) renderLikeText(node Node) (string, error) {
 	var value any
 
@@ -681,7 +682,12 @@ func (r *renderer) renderLikeText(node Node) (string, error) {
 	case Param:
 		value = r.captured[node.Index]
 	default:
-		return r.render(node)
+		rendered, err := r.render(node)
+		if err != nil {
+			return "", err
+		}
+
+		return escapeLikeSQL(rendered), nil
 	}
 
 	if reflected := reflect.ValueOf(value); reflected.Kind() == reflect.String {
@@ -689,6 +695,16 @@ func (r *renderer) renderLikeText(node Node) (string, error) {
 	}
 
 	return r.bindArgument(value), nil
+}
+
+// escapeLikeSQL escapes the wildcards of a SQL expression that holds text. The escape character comes
+// first, so the ones that the next steps add are not escaped again.
+func escapeLikeSQL(expression string) string {
+	for _, character := range []string{likeEscape, "%", "_"} {
+		expression = "REPLACE(" + expression + ", '" + character + "', '" + likeEscape + character + "')"
+	}
+
+	return expression
 }
 
 func escapeLike(text string) string {

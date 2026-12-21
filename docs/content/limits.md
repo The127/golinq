@@ -7,7 +7,6 @@ These things don't work yet.
 - A `Join` after a `Select`
 - `OrderBy`, `Skip` and `Take` inside a subquery, except before `FirstValue`, which reads one value of the first row. Other subqueries support `Where` and `Select`
 - Lambdas with more than one statement
-- `Contains`, `HasPrefix` and `HasSuffix` can't escape wildcards when the searched text is a column
 - Window functions only work in `Select` and `OrderBy`, with a frame of `ROWS`. A window can't be a variable that a lambda uses
 - `linq.Like` is case sensitive on PostgreSQL and case insensitive on MySQL, because it follows the collation. Use `linq.ILike` to ignore the case on every database
 - `IgnoreQueryFilters` doesn't reach a subquery in a lambda
