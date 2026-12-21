@@ -27,14 +27,23 @@ Pull requests are rebase-merged, so every commit lands on `main` as it is. Squas
 
 ## Making a release
 
-A release is a tag on a commit of `main`. First check that `main` is green. Then tag the commit with a version like `v0.1.0` and push the tag:
+Releases come from the commit messages on `main`. Nobody tags by hand.
 
-```sh
-git tag -s v0.1.0 -m v0.1.0
-git push origin v0.1.0
-```
+1. [release-please](https://github.com/googleapis/release-please) keeps one pull request open, "chore: release x.y.z". It holds the next version and the `CHANGELOG.md` entry, worked out from the Conventional Commits since the last release. `feat` bumps the minor version and `fix` the patch. Before 1.0.0, a breaking change bumps only the minor version.
+2. Merge that pull request when you want the release. It makes the tag and the GitHub release with the notes.
+3. In the same workflow, GoReleaser, as `.goreleaser.yaml` says, builds the `golinq` command for Linux, macOS and Windows and uploads the archives to that release. It writes an SBOM for each archive and signs `checksums.txt` with Sigstore, without a key. The workflow also attests the build provenance of the archives.
 
-The release workflow runs every check again, then GoReleaser, as `.goreleaser.yaml` says, builds the `golinq` command for Linux, macOS and Windows. It writes an SBOM for each archive, signs the checksums with Sigstore and creates the GitHub release. The workflow also attests the build provenance of the archives. The notes list the commits since the last tag, grouped by commit type. A tag with a suffix, like `v0.2.0-rc.1`, makes a prerelease. `just release-check` checks the config and builds the archives locally, without signing or publishing.
+A version with a suffix, like `0.2.0-rc.1`, is a prerelease. To release a version that the commits wouldn't give, add `"release-as"` with that version to `release-please-config.json`, and remove it again after the release.
+
+`just release-check` checks the GoReleaser config and builds the archives into `dist/`, without signing or publishing them.
+
+### One-time setup
+
+The release pull request must run the checks and the tag must start other workflows, and the token of a workflow can do neither. So the workflow uses a GitHub App:
+
+1. Install the release app on this repository, with read and write access to contents and pull requests.
+2. Add its ID as the repository variable `RELEASE_APP_ID`.
+3. Add its private key as the repository secret `RELEASE_APP_PRIVATE_KEY`.
 
 ## License
 
