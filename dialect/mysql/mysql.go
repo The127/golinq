@@ -4,6 +4,7 @@ package mysql
 import (
 	"fmt"
 	"golinq/linq"
+	"strconv"
 	"strings"
 )
 
@@ -48,3 +49,56 @@ func (Dialect) Paging(take, skip *int) string {
 
 // BinaryUUIDs makes linq send and read a UUID as the 16 bytes of a binary(16) column.
 func (Dialect) BinaryUUIDs() bool { return true }
+
+// JSONValue reads inside a json column. The path is sent as one text, like $.Sizes."font"[0].
+func (Dialect) JSONValue(column string, path []linq.JSONPathElement, leaf linq.JSONLeaf, bind func(value any) string) string {
+	var jsonPath strings.Builder
+
+	jsonPath.WriteString("$")
+
+	for _, element := range path {
+		switch {
+		case element.IsIndex:
+			fmt.Fprintf(&jsonPath, "[%d]", element.Index)
+		case isPlainKey(element.Key):
+			jsonPath.WriteString("." + element.Key)
+		default:
+			jsonPath.WriteString("." + strconv.Quote(element.Key))
+		}
+	}
+
+	extracted := "JSON_UNQUOTE(JSON_EXTRACT(" + column + ", " + bind(jsonPath.String()) + "))"
+
+	switch leaf {
+	case linq.JSONLeafInteger:
+		return "CAST(" + extracted + " AS SIGNED)"
+	case linq.JSONLeafFloat:
+		return "CAST(" + extracted + " AS DOUBLE)"
+	case linq.JSONLeafBool:
+		return "(" + extracted + " = 'true')"
+	case linq.JSONLeafString:
+		return extracted
+	case linq.JSONLeafOther:
+	}
+
+	return "JSON_EXTRACT(" + column + ", " + bind(jsonPath.String()) + ")"
+}
+
+// isPlainKey tells whether a key can follow a dot in a path without quotes.
+func isPlainKey(key string) bool {
+	for index, character := range key {
+		isLetter := character == '_' || (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')
+		if !isLetter && (index == 0 || character < '0' || character > '9') {
+			return false
+		}
+	}
+
+	return key != ""
+}
+
+// JSONContains writes JSON_CONTAINS.
+func (Dialect) JSONContains(column, candidate string) string {
+	return "JSON_CONTAINS(" + column + ", " + candidate + ")"
+}
+
+var _ linq.JSONDialect = Dialect{}

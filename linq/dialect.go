@@ -8,6 +8,24 @@ type FunctionDialect interface {
 	RenderFunction(pkg, name string, arguments []string) (sql string, known bool)
 }
 
+// JSONPathElement is one step of the path into a JSON document: a key of an
+// object or an index of an array.
+type JSONPathElement struct {
+	Key     string
+	Index   int
+	IsIndex bool
+}
+
+// JSONDialect is a dialect that can read inside JSON columns.
+type JSONDialect interface {
+	// JSONValue writes the SQL that reads the value at the path of a JSON column.
+	// bind turns a value into a query argument and returns its placeholder.
+	JSONValue(column string, path []JSONPathElement, leaf JSONLeaf, bind func(value any) string) string
+	// JSONContains writes the SQL that is true if the JSON column contains the
+	// document. The candidate is a placeholder for the text of the document.
+	JSONContains(column, candidate string) string
+}
+
 // Dialect holds everything that differs between databases. Implementations
 // live in their own packages, like dialect/postgres, so this package knows no database.
 type Dialect interface {

@@ -4,6 +4,7 @@ package postgres
 import (
 	"fmt"
 	"golinq/linq"
+	"strconv"
 	"strings"
 )
 
@@ -52,11 +53,56 @@ func (Dialect) Paging(take, skip *int) string {
 
 // RenderFunction writes the functions of package linqpq.
 func (Dialect) RenderFunction(pkg, name string, arguments []string) (string, bool) {
-	if pkg == "linqpq" && name == "ILike" {
+	if pkg != "linqpq" {
+		return "", false
+	}
+
+	switch name {
+	case "ILike":
 		return "(" + arguments[0] + " ILIKE " + arguments[1] + " ESCAPE '!')", true
+	case "JSONHasKey":
+		return "jsonb_exists(" + arguments[0] + ", " + arguments[1] + ")", true
+	case "JSONPathExists":
+		return "jsonb_path_exists(" + arguments[0] + ", (" + arguments[1] + ")::text::jsonpath)", true
 	}
 
 	return "", false
 }
+
+// JSONValue reads inside a jsonb column. The path is sent as text, so a key can be anything.
+func (Dialect) JSONValue(column string, path []linq.JSONPathElement, leaf linq.JSONLeaf, bind func(value any) string) string {
+	elements := make([]string, len(path))
+
+	for index, element := range path {
+		if element.IsIndex {
+			elements[index] = bind(strconv.Itoa(element.Index))
+		} else {
+			elements[index] = bind(element.Key)
+		}
+	}
+
+	arguments := column + ", " + strings.Join(elements, ", ")
+
+	switch leaf {
+	case linq.JSONLeafString:
+		return "jsonb_extract_path_text(" + arguments + ")"
+	case linq.JSONLeafInteger:
+		return "(jsonb_extract_path_text(" + arguments + "))::bigint"
+	case linq.JSONLeafFloat:
+		return "(jsonb_extract_path_text(" + arguments + "))::double precision"
+	case linq.JSONLeafBool:
+		return "(jsonb_extract_path_text(" + arguments + "))::boolean"
+	case linq.JSONLeafOther:
+	}
+
+	return "jsonb_extract_path(" + arguments + ")"
+}
+
+// JSONContains writes the @> operator.
+func (Dialect) JSONContains(column, candidate string) string {
+	return "(" + column + " @> (" + candidate + ")::text::jsonb)"
+}
+
+var _ linq.JSONDialect = Dialect{}
 
 var _ linq.FunctionDialect = Dialect{}
