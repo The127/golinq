@@ -111,11 +111,16 @@ func (s *Session) Remove[T any](entity *T) error {
 }
 
 func (s *Session) factsOf(entityType reflect.Type) (entityFacts, error) {
-	if err := s.db.mapping.validate(entityType); err != nil {
+	return s.db.factsOf(entityType)
+}
+
+// factsOf describes how to insert, update and delete the entities of a type, and checks that they have a key.
+func (db *DB) factsOf(entityType reflect.Type) (entityFacts, error) {
+	if err := db.mapping.validate(entityType); err != nil {
 		return entityFacts{}, err
 	}
 
-	entity := s.db.mapping.forType(entityType)
+	entity := db.mapping.forType(entityType)
 	if entity.Key == "" {
 		return entityFacts{}, fmt.Errorf("linq: %s has no key, so a Session can't track it", entityType.Name())
 	}
@@ -132,7 +137,7 @@ func (s *Session) factsOf(entityType reflect.Type) (entityFacts, error) {
 	}
 
 	if facts.version != nil && facts.version.Xmin {
-		if xmin, hasXmin := s.db.dialect.(xminDialect); !hasXmin || !xmin.UsesXmin() {
+		if xmin, hasXmin := db.dialect.(xminDialect); !hasXmin || !xmin.UsesXmin() {
 			return entityFacts{}, fmt.Errorf("linq: %s.%s uses xmin as its version, which only PostgreSQL has", entityType.Name(), facts.version.Name)
 		}
 	}

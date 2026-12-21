@@ -204,32 +204,10 @@ func (s *Session) insertOf(tracked *entry) operation {
 		generatesKey := facts.generatesKey(row)
 		fromDatabase := facts.leftToDatabase(row, generatesKey)
 
-		var (
-			columns, placeholders []string
-			arguments             []any
-		)
-
-		for _, field := range facts.entity.Fields {
-			if slices.ContainsFunc(fromDatabase, func(left FieldMap) bool { return left.Name == field.Name }) {
-				continue
-			}
-
-			value := field.argument(row.Field(field.Index).Interface())
-			if facts.isVersion(field) {
-				value = integerValue(row.Field(field.Index).Type(), 1).Interface()
-			}
-
-			columns = append(columns, s.db.dialect.QuoteIdentifier(field.Column))
-			arguments = append(arguments, value)
-			placeholders = append(placeholders, s.db.dialect.Placeholder(len(arguments)))
+		statement, arguments, err := s.db.insertStatement(facts, row, fromDatabase)
+		if err != nil {
+			return applied{}, err
 		}
-
-		if len(columns) == 0 {
-			return applied{}, fmt.Errorf("linq: %s has nothing to insert", facts.entityType.Name())
-		}
-
-		statement := "INSERT INTO " + s.db.dialect.QuoteIdentifier(facts.entity.Table) +
-			" (" + strings.Join(columns, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")"
 
 		given, err := s.runInsert(ctx, tx, facts, row, statement, arguments, fromDatabase, generatesKey)
 		if err != nil {
@@ -267,6 +245,37 @@ func (s *Session) insertOf(tracked *entry) operation {
 			},
 		}, nil
 	}
+}
+
+// insertStatement writes the INSERT of a row, without the fields that the database gives a value.
+// A version field starts at 1.
+func (db *DB) insertStatement(facts entityFacts, row reflect.Value, fromDatabase []FieldMap) (string, []any, error) {
+	var (
+		columns, placeholders []string
+		arguments             []any
+	)
+
+	for _, field := range facts.entity.Fields {
+		if slices.ContainsFunc(fromDatabase, func(left FieldMap) bool { return left.Name == field.Name }) {
+			continue
+		}
+
+		value := field.argument(row.Field(field.Index).Interface())
+		if facts.isVersion(field) {
+			value = integerValue(row.Field(field.Index).Type(), 1).Interface()
+		}
+
+		columns = append(columns, db.dialect.QuoteIdentifier(field.Column))
+		arguments = append(arguments, value)
+		placeholders = append(placeholders, db.dialect.Placeholder(len(arguments)))
+	}
+
+	if len(columns) == 0 {
+		return "", nil, fmt.Errorf("linq: %s has nothing to insert", facts.entityType.Name())
+	}
+
+	return "INSERT INTO " + db.dialect.QuoteIdentifier(facts.entity.Table) +
+		" (" + strings.Join(columns, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ")", arguments, nil
 }
 
 // leftToDatabase returns the fields that the INSERT leaves out, because the
