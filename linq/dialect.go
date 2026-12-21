@@ -1,5 +1,13 @@
 package linq
 
+// FunctionDialect is a dialect with functions that other databases don't have,
+// like linqpq.ILike for PostgreSQL. The arguments are SQL that is rendered already.
+type FunctionDialect interface {
+	// RenderFunction writes the SQL of a function of the package, or returns false
+	// if the dialect doesn't have it.
+	RenderFunction(pkg, name string, arguments []string) (sql string, known bool)
+}
+
 // Dialect holds everything that differs between databases. Implementations
 // live in their own packages, like dialect/postgres, so this package knows no database.
 type Dialect interface {

@@ -17,6 +17,8 @@ type DB struct {
 	conn    *sql.DB
 	dialect Dialect
 	mapping *Mapping
+	// functions are the SQL functions that you registered with WithFunction.
+	functions map[string]func(arguments []string) string
 	// interceptors hook into SaveChanges, see Intercept.
 	interceptors interceptors
 	// triggers run the triggers of Triggers, as an interceptor.
@@ -528,7 +530,7 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 
 	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
 
-	r.args, r.derived = previous, state.derived
+	r.args, r.derived, r.functions = previous, state.derived, state.db.functions
 	for _, join := range state.joins {
 		if join.problem != "" {
 			return "", nil, errors.New("linq: " + join.problem)
@@ -636,3 +638,13 @@ func pointersTo[T any](rows []T) reflect.Value {
 
 	return pointers
 }
+
+// Like is true if the text matches the pattern, in a lambda. In the pattern, %
+// stands for any text and _ for one character. Escape one of them with !. The
+// case follows the column: PostgreSQL tells A from a, and MySQL doesn't with most collations.
+// Use linqpq.ILike for PostgreSQL to ignore the case.
+func Like(_, _ string) bool { panic(outsideLambda) }
+
+// EscapeLike escapes the wildcards of a text, so a pattern like
+// "%" + linq.EscapeLike(typed) + "%" finds the text itself.
+func EscapeLike(text string) string { return escapeLike(text) }

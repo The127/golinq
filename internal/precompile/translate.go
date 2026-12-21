@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -167,13 +168,29 @@ func (t *translator) readsRows(expr ast.Expr) bool {
 			_, isParameter := t.sources[t.info.Uses[node]]
 			found = found || isParameter
 		case *ast.CallExpr:
-			found = found || t.isSubqueryCall(node)
+			found = found || t.isSubqueryCall(node) || t.isSQLFunction(node)
 		}
 
 		return !found
 	})
 
 	return found
+}
+
+// isSQLFunction tells whether a call is linq.Like or a function of a package like
+// linqpq, which only exist as SQL. Go can't run them, also if they don't use a row.
+func (t *translator) isSQLFunction(call *ast.CallExpr) bool {
+	if function := t.linqFunction(call); function != nil {
+		return receiverName(function) == "" && function.Name() == "Like"
+	}
+
+	if selector, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSelector {
+		if function, isFunction := t.info.Uses[selector.Sel].(*types.Func); isFunction && function.Pkg() != nil {
+			return sqlFunctionPackage(function) != ""
+		}
+	}
+
+	return false
 }
 
 func (t *translator) linqFunction(call *ast.CallExpr) *types.Func {
@@ -422,6 +439,10 @@ func (t *translator) binary(expr *ast.BinaryExpr) (string, error) {
 
 func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	if function := t.linqFunction(expr); function != nil {
+		if receiverName(function) == "" && function.Name() == "Like" {
+			return t.stringCall(expr, "FuncLike")
+		}
+
 		switch receiverName(function) {
 		case "Group":
 			return t.groupAggregate(expr, function)
@@ -442,6 +463,8 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	}
 
 	switch {
+	case sqlFunctionPackage(function) != "":
+		return t.dialectCall(expr, sqlFunctionPackage(function), function.Name())
 	case function.Pkg().Path() == "strings" && stringFunctions[function.Name()] != "":
 		return t.stringCall(expr, stringFunctions[function.Name()])
 	case function.Pkg().Path() == "slices" && function.Name() == "Contains":
@@ -893,4 +916,41 @@ func (t *translator) frameEdge(expr ast.Expr) (string, error) {
 	}
 
 	return "", t.errorf(expr, "an end of a frame is linq.UnboundedPreceding, linq.Preceding(n), linq.CurrentRow, linq.Following(n) or linq.UnboundedFollowing")
+}
+
+// sqlFunctionPackage returns the name of the package of a function if the package
+// has functions that only exist as SQL, or "". A package says so with
+//
+//	const GolinqSQLFunctions = "linqpq"
+//
+// Its exported functions are then translated to a linq.DialectCall with that
+// name, and the dialect or the DB writes their SQL. This is how a package of
+// your own adds functions, with no change to golinq.
+func sqlFunctionPackage(function *types.Func) string {
+	if function.Pkg() == nil {
+		return ""
+	}
+
+	marker, isConstant := function.Pkg().Scope().Lookup("GolinqSQLFunctions").(*types.Const)
+	if !isConstant || marker.Val().Kind() != constant.String {
+		return ""
+	}
+
+	return constant.StringVal(marker.Val())
+}
+
+// dialectCall translates a call of a function of a package like linqpq. The dialect writes the SQL.
+func (t *translator) dialectCall(call *ast.CallExpr, packageName, name string) (string, error) {
+	arguments := make([]string, len(call.Args))
+
+	for index, argument := range call.Args {
+		translated, err := t.node(argument)
+		if err != nil {
+			return "", err
+		}
+
+		arguments[index] = translated
+	}
+
+	return fmt.Sprintf("%s.DialectCall{Package: %q, Name: %q, Args: []%s.Node{%s}}", t.qualifier, packageName, name, t.qualifier, strings.Join(arguments, ", ")), nil
 }
