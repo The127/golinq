@@ -43,6 +43,8 @@ func (Dialect) sqlType(column migrate.Column) (string, error) {
 		return "bytea", nil
 	case migrate.UUID:
 		return "uuid", nil
+	case migrate.JSON:
+		return "jsonb", nil
 	case migrate.Time:
 		return "timestamptz", nil
 	}

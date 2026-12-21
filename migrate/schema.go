@@ -29,6 +29,8 @@ const (
 	Bytes  Type = "bytes"
 	// UUID is a 128-bit identifier. It is a uuid in Postgres and a binary(16) in MySQL.
 	UUID Type = "uuid"
+	// JSON is a JSON document. It is jsonb in Postgres and json in MySQL.
+	JSON Type = "json"
 	// Time is a moment, with a time zone where the database has one.
 	Time Type = "time"
 )

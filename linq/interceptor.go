@@ -266,9 +266,7 @@ func (facts entityFacts) originalOf(tracked *entry) reflect.Value {
 	copied := reflect.New(facts.entityType)
 
 	for position, field := range facts.entity.Fields {
-		if value := reflect.ValueOf(tracked.original[position]); value.IsValid() {
-			copied.Elem().Field(field.Index).Set(value)
-		}
+		field.restore(copied.Elem().Field(field.Index), tracked.original[position])
 	}
 
 	return copied

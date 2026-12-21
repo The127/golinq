@@ -117,8 +117,11 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 			}
 		}
 
-		if !isColumnType(fieldType) {
-			problems = append(problems, fmt.Sprintf("%s.%s of type %s can't be a column. Leave it out with the tag `db:\"-\"`, or make it a navigation property", name, field.Name, fieldType))
+		switch {
+		case field.JSON && !isJSONType(fieldType):
+			problems = append(problems, fmt.Sprintf("%s.%s of type %s can't be stored as JSON. Use a struct, a map, a slice or a pointer to one", name, field.Name, fieldType))
+		case !field.JSON && !isColumnType(fieldType):
+			problems = append(problems, fmt.Sprintf("%s.%s of type %s can't be a column. Store it as JSON with the tag `db:\",json\"`, leave it out with the tag `db:\"-\"`, or make it a navigation property", name, field.Name, fieldType))
 		}
 
 		if other, taken := columns[field.Column]; taken {
@@ -178,6 +181,23 @@ func isColumnType(fieldType reflect.Type) bool {
 
 	switch fieldType.Kind() {
 	case reflect.Bool, reflect.String, reflect.Float32, reflect.Float64,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return true
+	}
+
+	return false
+}
+
+// isJSONType tells whether encoding/json can store a Go type as an object, an array or a value.
+func isJSONType(fieldType reflect.Type) bool {
+	if fieldType.Kind() == reflect.Pointer {
+		fieldType = fieldType.Elem()
+	}
+
+	switch fieldType.Kind() {
+	case reflect.Struct, reflect.Map, reflect.Slice, reflect.Array, reflect.Interface,
+		reflect.Bool, reflect.String, reflect.Float32, reflect.Float64,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return true
