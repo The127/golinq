@@ -113,12 +113,14 @@ import (
 	model {{printf "%q" .Model}}
 {{end}}{{range .Blank}}
 	_ {{printf "%q" .}}
+{{end}}{{if .Provider}}
+	dialect {{printf "%q" .Provider.Import}}
 {{end}}
 	"github.com/The127/golinq/migrate/runner"
 )
 
 func main() {
-	os.Exit(runner.Main({{if .Model}}model.ConfigureModel{{else}}nil{{end}}))
+	os.Exit(runner.Main({{if .Model}}model.ConfigureModel{{else}}nil{{end}}{{with .Provider}}, runner.Provider{Name: {{printf "%q" .Name}}, Dialect: dialect.Dialect{}, Driver: {{printf "%q" .Driver}}}{{end}}))
 }
 `))
 
@@ -129,6 +131,14 @@ type tool struct {
 	// Blank are the packages that the program imports for what they register,
 	// like the migrations and the database driver.
 	Blank []string
+	// Provider is the database that the program migrates, or nil for a program that only reads the model.
+	// Only its dialect is imported, so the module needs the driver of that database and no other.
+	Provider *toolProvider
+}
+
+// toolProvider is a database that the generated program passes to the runner.
+type toolProvider struct {
+	Name, Import, Driver string
 }
 
 // run builds the tool with the lambdas of the module precompiled, and runs it.

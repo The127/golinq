@@ -289,6 +289,14 @@ func updateDatabase(ctx context.Context, command *cli.Command) error {
 	return p.runMigrations(ctx, command, directory, "update", arguments)
 }
 
+// databases are the providers that --provider names. The dialect package is the only one that
+// the program imports, so the module needs the driver of this database and not of the others.
+var databases = map[string]struct{ dialectImport, driverImport, driver string }{
+	"postgres": {"github.com/The127/golinq/dialect/postgres", "github.com/jackc/pgx/v5/stdlib", "pgx"},
+	"mysql":    {"github.com/The127/golinq/dialect/mysql", "github.com/go-sql-driver/mysql", "mysql"},
+	"sqlite":   {"github.com/The127/golinq/dialect/sqlite", "modernc.org/sqlite", "sqlite"},
+}
+
 // runMigrations runs the list or update command of the runner, with the
 // migrations and the driver built in.
 func (p project) runMigrations(ctx context.Context, command *cli.Command, directory, subcommand string, arguments []string) error {
@@ -297,17 +305,17 @@ func (p project) runMigrations(ctx context.Context, command *cli.Command, direct
 		return errors.New("name the database with --provider and --connection, or with GOLINQ_PROVIDER and GOLINQ_CONNECTION")
 	}
 
-	driverImports := map[string]string{"postgres": "github.com/jackc/pgx/v5/stdlib", "mysql": "github.com/go-sql-driver/mysql", "sqlite": "modernc.org/sqlite"}
+	database, known := databases[providerName]
+	if !known {
+		return fmt.Errorf("the provider %q is not known, use postgres, mysql or sqlite", providerName)
+	}
 
 	driverImport := command.String("driver-import")
 	if driverImport == "" {
-		var known bool
-		if driverImport, known = driverImports[providerName]; !known {
-			return fmt.Errorf("the provider %q is not known, use postgres, mysql or sqlite", providerName)
-		}
+		driverImport = database.driverImport
 	}
 
-	program := tool{Blank: []string{driverImport}}
+	program := tool{Blank: []string{driverImport}, Provider: &toolProvider{Name: providerName, Import: database.dialectImport, Driver: database.driver}}
 
 	if ids, err := migrationIDs(directory); err != nil {
 		return err
