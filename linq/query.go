@@ -525,7 +525,7 @@ func aggregate[V any](ctx context.Context, state queryState, function string, se
 
 	statement, args, err := aggregating.sqlFor(func(r *renderer) (string, error) {
 		selected, err := r.renderBody(selector)
-		return function + "(" + selected + ")", err
+		return r.aggregateCall(function, selected), err
 	})
 	if err != nil {
 		return none, err
