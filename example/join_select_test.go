@@ -117,7 +117,9 @@ func TestJoinOfTwoQueriesAfterSelectWritesTwoDerivedTablesAndNumbersTheArguments
 				func(r OrderRow) int { return r.UserID },
 			).
 				Where(func(p linq.Pair[UserTotals, OrderRow]) bool { return p.Right.Total > 9 }).
-				Select(func(p linq.Pair[UserTotals, OrderRow]) OrderRow { return OrderRow{UserID: p.Left.UserID, Total: p.Right.Total} }).
+				Select(func(p linq.Pair[UserTotals, OrderRow]) OrderRow {
+					return OrderRow{UserID: p.Left.UserID, Total: p.Right.Total}
+				}).
 				ToSQL()
 
 			// assert
@@ -138,25 +140,5 @@ func TestJoinOfTwoQueriesAfterSelectWritesTwoDerivedTablesAndNumbersTheArguments
 				t.Errorf("got arguments %v, want [1 5 1 9]", arguments)
 			}
 		})
-	}
-}
-
-func TestJoinWithASingleValueAfterSelectIsAnError(t *testing.T) {
-	// arrange
-	db := fixtures[0].withoutConnection()
-
-	// act
-	_, _, err := linq.Join(
-		db.Source[User](),
-		db.Source[Order]().Select(func(o Order) int { return o.UserID }),
-		func(u User) int { return u.ID },
-		func(id int) int { return 1 },
-	).
-		Select(func(p linq.Pair[User, int]) string { return p.Left.Name }).
-		ToSQL()
-
-	// assert
-	if err == nil || !strings.Contains(err.Error(), "single value") {
-		t.Errorf("got %v, want an error about the Select of a single value", err)
 	}
 }

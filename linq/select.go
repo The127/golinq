@@ -22,8 +22,6 @@ func (q Query[T]) over() Query[T] {
 	problem := ""
 
 	switch {
-	case items[0].Field == "":
-		problem = "a Select of a single value can't go on with Where, OrderBy, Skip, Take or another Select. Select a struct with keyed fields instead"
 	case len(q.includes) > 0:
 		problem = "Include loads the rows of a query, and Select picks columns instead. Drop one of them, or Select the related column with a reference like o.User.Row.Name"
 	}
@@ -36,6 +34,12 @@ func (q Query[T]) over() Query[T] {
 	entity := &EntityMap{Table: "derived", Fields: make([]FieldMap, len(items))}
 	for index, item := range items {
 		entity.Fields[index] = FieldMap{Name: item.Field, Column: item.Field, Index: index}
+	}
+
+	if items[0].Field == "" {
+		// A single value has no name of its own, so its column is called Value.
+		entity.scalar = true
+		entity.Fields[0] = FieldMap{Name: "Value", Column: "Value"}
 	}
 
 	inner := q.queryState

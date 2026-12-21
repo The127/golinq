@@ -70,7 +70,18 @@ golinq writes the `Select` as a subquery in `FROM` and puts the rest around it, 
 SELECT t0."UserID", t0."Total" FROM (SELECT t0."user_id" AS "UserID", SUM(t0."total") AS "Total" FROM "orders" AS t0 GROUP BY t0."user_id") AS t0 WHERE (t0."Total" > $1) ORDER BY t0."Total" DESC
 ```
 
-Note that this needs a `Select` of a struct with keyed fields, because the columns of the subquery need names. After a `Select` of a single value, only `Distinct` and the read work. A sort that you wrote before the `Select` isn't promised to last, so sort after it. A query after `Select` can also be one side of a [join](joins.md).
+After a `Select` of a single value, the parameter is the value itself, so a lambda names it and uses it as it is:
+
+```go
+ids, err := db.Source[Order]().
+	Select(func(o Order) int { return o.UserID }).
+	Where(func(id int) bool { return id > 1 }).
+	Distinct().
+	OrderBy(func(id int) any { return id }).
+	ToList(ctx)
+```
+
+In the subquery, the column of a single value is called `Value`. A sort that you wrote before the `Select` isn't promised to last, so sort after it. A query after `Select` can also be one side of a [join](joins.md).
 
 ## What you can use in a lambda
 

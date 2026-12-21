@@ -83,4 +83,4 @@ rows, err := linq.Join(db.Source[User](), totals,
 	ToList(ctx)
 ```
 
-The `Select` has to return a struct with keyed fields, like in [going on after Select](index.md#going-on-after-select). The same holds for `OrderBy`, `Skip` and `Take` after the `Select`.
+The `Select` returns a struct with keyed fields or a single value, like in [going on after Select](index.md#going-on-after-select). A single value is `p.Right` in the lambdas of the join, and the parameter itself in its key. The same holds for `OrderBy`, `Skip` and `Take` after the `Select`.

@@ -3,7 +3,6 @@ package example
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
 	"golinq/linq"
@@ -146,16 +145,6 @@ func TestSelectAfterSelect(t *testing.T) {
 				t.Errorf("got %v and %v, want user 1 who spent 120", spenders, err)
 			}
 		})
-	}
-}
-
-func TestSelectOfASingleValueCanNotBeChained(t *testing.T) {
-	db := fixtures[0].withoutConnection()
-
-	_, _, err := db.Source[User]().Select(func(u User) int { return u.Age }).Take(1).ToSQL()
-
-	if err == nil || !strings.Contains(err.Error(), "single value") {
-		t.Errorf("got %v, want an error that says a single value can't be chained", err)
 	}
 }
 

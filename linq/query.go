@@ -497,7 +497,12 @@ func (state queryState) projectionList(r *renderer, named bool) (string, error) 
 		}
 
 		if named {
-			value += " AS " + r.quote(item.Field)
+			name := item.Field
+			if name == "" {
+				name = "Value"
+			}
+
+			value += " AS " + r.quote(name)
 		}
 
 		rendered[index] = value
@@ -513,6 +518,10 @@ func (state queryState) readsColumns() bool { return state.projection != nil || 
 func (state queryState) items() []ProjectionItem {
 	if state.projection != nil {
 		return projectionItems(state.projection.body)
+	}
+
+	if state.derived.entity.scalar {
+		return []ProjectionItem{{}}
 	}
 
 	items := make([]ProjectionItem, len(state.derived.entity.Fields))
