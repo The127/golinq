@@ -31,6 +31,21 @@ func (q Query[T]) over() Query[T] {
 		return q
 	}
 
+	inner := q.queryState
+	derived := &derivation{
+		inner:      inner,
+		selectList: func(r *renderer) (string, error) { return inner.projectionList(r, true) },
+		entity:     derivedEntityOf(items),
+	}
+
+	return Query[T]{
+		queryState:     queryState{db: q.db, entityType: reflect.TypeFor[T](), derived: derived},
+		pendingLambdas: q.pendingLambdas,
+	}
+}
+
+// derivedEntityOf describes the derived table of a Select. Its columns are named like the fields of the projected struct.
+func derivedEntityOf(items []ProjectionItem) *EntityMap {
 	entity := &EntityMap{Table: "derived", Fields: make([]FieldMap, len(items))}
 	for index, item := range items {
 		entity.Fields[index] = FieldMap{Name: item.Field, Column: item.Field, Index: index}
@@ -42,15 +57,5 @@ func (q Query[T]) over() Query[T] {
 		entity.Fields[0] = FieldMap{Name: "Value", Column: "Value"}
 	}
 
-	inner := q.queryState
-	derived := &derivation{
-		inner:      inner,
-		selectList: func(r *renderer) (string, error) { return inner.projectionList(r, true) },
-		entity:     entity,
-	}
-
-	return Query[T]{
-		queryState:     queryState{db: q.db, entityType: reflect.TypeFor[T](), derived: derived},
-		pendingLambdas: q.pendingLambdas,
-	}
+	return entity
 }

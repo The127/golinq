@@ -137,7 +137,7 @@ func (r *renderer) fromClause() (string, error) {
 	}
 
 	if r.derived != nil {
-		statement, args, err := r.derived.inner.build(r.args, r.derived.selectList)
+		statement, args, err := r.derived.statement(r.args)
 		if err != nil {
 			return "", err
 		}

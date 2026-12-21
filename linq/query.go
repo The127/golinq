@@ -124,6 +124,20 @@ type derivation struct {
 	entity     *EntityMap
 	// wrapsEntity is set if the inner query reads the entity itself, so it applied the query filter already.
 	wrapsEntity bool
+	// compound is set instead of inner and selectList if the derived table is a set operation.
+	compound *compound
+	// entityRows is set if the derived table has the columns of the entity of the query, so the
+	// rows are read like those of the table.
+	entityRows bool
+}
+
+// statement writes the SELECT that is the derived table.
+func (derived *derivation) statement(previous []any) (string, []any, error) {
+	if derived.compound != nil {
+		return derived.compound.statement(previous)
+	}
+
+	return derived.inner.build(previous, derived.selectList)
 }
 
 // joinSpec is one JOIN of a query, from Join or LeftJoin.
@@ -582,7 +596,9 @@ func (state queryState) projectionList(r *renderer, named bool) (string, error) 
 }
 
 // readsColumns tells whether the query reads columns that are not the ones of its entity: after Select, or from a derived table.
-func (state queryState) readsColumns() bool { return state.projection != nil || state.derived != nil }
+func (state queryState) readsColumns() bool {
+	return state.projection != nil || (state.derived != nil && !state.derived.entityRows)
+}
 
 // items are what a query after Select returns, in the order of the columns.
 func (state queryState) items() []ProjectionItem {
