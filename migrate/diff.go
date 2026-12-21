@@ -163,8 +163,8 @@ func diffColumns(oldTable, newTable Table) (operations []Operation, warnings []s
 			continue
 		}
 
-		// A UUID has no zero that both databases write the same way, so its default is up to you.
-		if !newColumn.Nullable && newColumn.Default == "" && newColumn.Type != UUID {
+		// A UUID or a JSON document has no zero that both databases write the same way, so its default is up to you.
+		if !newColumn.Nullable && newColumn.Default == "" && newColumn.Type != UUID && newColumn.Type != JSON {
 			// Rows that exist have no value for the new column, so give them the one of the type.
 			newColumn.Default = zeroDefault(newColumn)
 		}

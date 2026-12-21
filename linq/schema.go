@@ -169,6 +169,10 @@ func columnOf(field reflect.StructField, mapped FieldMap) (migrate.Column, error
 	}
 
 	columnType, known := logicalType(fieldType)
+	if mapped.JSON {
+		columnType, known = migrate.JSON, true
+	}
+
 	switch {
 	case known:
 		column.Type = columnType

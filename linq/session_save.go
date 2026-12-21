@@ -195,7 +195,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 				continue
 			}
 
-			value := row.Field(field.Index).Interface()
+			value := field.argument(row.Field(field.Index).Interface())
 			if facts.isVersion(field) {
 				value = integerValue(row.Field(field.Index).Type(), 1).Interface()
 			}
@@ -283,7 +283,7 @@ func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, 
 
 	for position, field := range fromDatabase {
 		given[position] = reflect.New(facts.entityType.Field(field.Index).Type)
-		destinations[position] = destinationFor(s.db.dialect, given[position].Interface())
+		destinations[position] = fromDatabase[position].destination(destinationFor(s.db.dialect, given[position].Interface()))
 	}
 
 	if returning, canReturn := s.db.dialect.(returningDialect); canReturn {
@@ -344,7 +344,7 @@ func (s *Session) runInsertAndReadBack(ctx context.Context, tx *sql.Tx, facts en
 	for position, field := range fromDatabase {
 		if field.Name != facts.key.Name {
 			columns = append(columns, s.db.dialect.QuoteIdentifier(field.Column))
-			destinations = append(destinations, destinationFor(s.db.dialect, given[position].Interface()))
+			destinations = append(destinations, field.destination(destinationFor(s.db.dialect, given[position].Interface())))
 		}
 	}
 
@@ -382,11 +382,11 @@ func (s *Session) updateOf(tracked *entry) (operation, error) {
 	)
 
 	for position, field := range facts.entity.Fields {
-		if field.Name == facts.key.Name || facts.isVersion(field) || reflect.DeepEqual(row.Field(field.Index).Interface(), tracked.original[position]) {
+		if field.Name == facts.key.Name || facts.isVersion(field) || !field.changed(row.Field(field.Index), tracked.original[position]) {
 			continue
 		}
 
-		arguments = append(arguments, row.Field(field.Index).Interface())
+		arguments = append(arguments, field.argument(row.Field(field.Index).Interface()))
 		assignments = append(assignments, s.db.dialect.QuoteIdentifier(field.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
 	}
 

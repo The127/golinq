@@ -271,7 +271,7 @@ func (facts entityFacts) snapshot(pointer reflect.Value) []any {
 	copied := make([]any, len(facts.entity.Fields))
 
 	for index, field := range facts.entity.Fields {
-		copied[index] = copyOf(row.Field(field.Index))
+		copied[index] = field.snapshotOf(row.Field(field.Index))
 	}
 
 	return copied

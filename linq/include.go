@@ -372,7 +372,7 @@ func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType re
 
 		destinations := make([]any, len(entity.Fields))
 		for index, field := range entity.Fields {
-			destinations[index] = row.Elem().Field(field.Index).Addr().Interface()
+			destinations[index] = field.destination(row.Elem().Field(field.Index).Addr().Interface())
 		}
 
 		if err := rows.Scan(destinationsFor(db.dialect, destinations)...); err != nil {

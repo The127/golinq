@@ -69,6 +69,9 @@ type FieldMap struct {
 	Version bool
 	// NotNullError is the error that a NULL in the column becomes.
 	NotNullError error
+	// JSON stores the field as JSON in one column. It can hold a struct, a map
+	// or a slice, see json.go.
+	JSON bool
 }
 
 // IndexMap is an index on one or more fields.
@@ -166,6 +169,7 @@ func (entity *EntityMap) column(fieldName string) (string, bool) {
 //	`db:"-"`                          leaves the field out
 //	`db:"code,key"` or `db:",key"`    marks the field that is the key
 //	`db:",noidentity"`                the database doesn't number the rows of this integer key
+//	`db:",json"`                      stores a struct, map or slice as JSON in one column
 //	`max:"100"`                       the length of a string column, for migrations
 //	`coltype:"jsonb"`                 the SQL type of the column, for migrations
 //	`fk:"WrittenBy"`                  on a navigation field, names the foreign key
@@ -290,6 +294,8 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 					mapped.NoIdentity = true
 				case "version":
 					mapped.Version = true
+				case "json":
+					mapped.JSON = true
 				default:
 					entity.tagProblems = append(entity.tagProblems, fmt.Sprintf("%s.%s: the db tag has the unknown option %q", entityType.Name(), field.Name, option))
 				}

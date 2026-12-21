@@ -333,6 +333,13 @@ func (property *PropertyBuilder[T]) HasMaxLength(length int) *PropertyBuilder[T]
 	return property
 }
 
+// IsJSON stores the field as JSON in one column, like the tag db:",json". The
+// field can be a struct, a map, a slice or a pointer to one. A nil pointer is a NULL.
+func (property *PropertyBuilder[T]) IsJSON() *PropertyBuilder[T] {
+	property.change(func(field *FieldMap) { field.JSON = true })
+	return property
+}
+
 // HasColumnType names the SQL type of the column, like "jsonb". It matters to
 // migrations, which would choose a type from the Go type otherwise. It ties
 // the migration to the databases that know the type.

@@ -594,3 +594,27 @@ func TestAConfigurationRefusesACheckWithoutAName(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// Note stores a map as JSON, and a slice that can be missing.
+type Note struct {
+	ID    int
+	Data  map[string]int `db:",json"`
+	Links *[]string      `db:",json"`
+}
+
+func TestSnapshotMakesAJSONColumnOfAJSONField(t *testing.T) {
+	snapshot := snapshotOf(t, func(db *linq.DB) { db.Entity[Note]() })
+
+	want := migrate.Table{
+		Name: "notes",
+		Columns: []migrate.Column{
+			{Name: "id", Type: migrate.Int, Identity: true},
+			{Name: "data", Type: migrate.JSON},
+			{Name: "links", Type: migrate.JSON, Nullable: true},
+		},
+		PrimaryKey: []string{"id"},
+	}
+	if got := tableNamed(t, snapshot, "notes"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
+	}
+}

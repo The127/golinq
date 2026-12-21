@@ -278,7 +278,7 @@ func (q Query[T]) ToList(ctx context.Context) ([]T, error) {
 	result, err := scanAll(ctx, q.db, statement, args, func(row *T) []any {
 		destinations := make([]any, len(entity.Fields))
 		for index, field := range entity.Fields {
-			destinations[index] = reflect.ValueOf(row).Elem().Field(field.Index).Addr().Interface()
+			destinations[index] = field.destination(reflect.ValueOf(row).Elem().Field(field.Index).Addr().Interface())
 		}
 
 		return destinationsFor(q.db.dialect, destinations)

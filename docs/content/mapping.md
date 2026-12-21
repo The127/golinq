@@ -32,6 +32,32 @@ func (Stock) Keyless() {}       // a struct without a key, for example with a co
 
 A field with the tag `db:",version"` is the version of the row. A [session](sessions.md) uses it to notice that someone else changed the row.
 
+## JSON columns
+
+A struct, a map or a slice can't be a column. To store it as JSON in one column, add the tag `db:",json"`, or call `IsJSON()` on the property:
+
+```go
+type Settings struct {
+	Theme string
+	Sizes map[string]int
+}
+
+type Profile struct {
+	ID       int
+	Settings Settings  `db:",json"`
+	Tags     []string  `db:",json"`
+	Extra    *Settings `db:",json"` // a nil pointer is a NULL
+}
+```
+
+`encoding/json` reads and writes the value, so its tags work (`json:"theme"`). Migrations make the column `jsonb` on PostgreSQL and `json` on MySQL. For another type, like `json` on PostgreSQL, name it with `HasColumnType`.
+
+A [session](sessions.md) notices a change inside the value, like `profile.Settings.Sizes["font"] = 20`, and writes the column. It compares the JSON text, so a change that doesn't alter it writes nothing.
+
+A new column that can't be NULL needs a default that you write, because PostgreSQL and MySQL don't write an empty JSON value the same way. A JSON column can't have a plain default on MySQL, only an expression like `(JSON_OBJECT())`.
+
+Note that you can't query inside the JSON yet. `Where` can't read `u.Settings.Theme`.
+
 ## Configuration types
 
 Put the mapping of a struct in a type of its own and apply it at startup:
