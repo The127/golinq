@@ -11,4 +11,4 @@ allow:
   - MPL-2.0
 
 ignore-packages:
-  - golinq
+  - github.com/The127/golinq
