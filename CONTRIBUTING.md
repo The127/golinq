@@ -25,6 +25,17 @@ The types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `build
 
 Pull requests are rebase-merged, so every commit lands on `main` as it is. Squash fixup commits before the merge. Update your branch by rebasing onto `main`.
 
+## Making a release
+
+A release is a tag on a commit of `main`. First check that `main` is green. Then tag the commit with a version like `v0.1.0` and push the tag:
+
+```sh
+git tag -s v0.1.0 -m v0.1.0
+git push origin v0.1.0
+```
+
+The release workflow runs every check again, then builds the `golinq` command for Linux, macOS and Windows. It signs the checksums with Sigstore, attests the build provenance of each archive and creates the GitHub release. The notes list the commits since the last tag, grouped by commit type. A tag with a suffix, like `v0.2.0-rc.1`, makes a prerelease. `just release-check` builds the archives locally, and `just release-notes <tag> <previous tag>` writes the notes.
+
 ## License
 
 golinq is licensed under the [Apache License 2.0](LICENSE). Don't add license or copyright headers to files. `REUSE.toml` sets the license of every file, and `just reuse` checks it.

@@ -48,8 +48,9 @@ func newApp(stdout, stderr io.Writer) *cli.Command {
 	}
 
 	return &cli.Command{
-		Name:  "golinq",
-		Usage: "precompile typed lambdas to SQL and manage migrations",
+		Name:    "golinq",
+		Version: buildVersion(),
+		Usage:   "precompile typed lambdas to SQL and manage migrations",
 		Description: "build, test, run and vet precompile the lambdas of the current module and then run the go command.\n" +
 			"They pass every flag on to go, so write them like `golinq test -count=1 ./...`.",
 		Commands:  commands,

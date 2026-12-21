@@ -22,6 +22,7 @@
 
       tools = pkgs: [
         pkgs.actionlint
+        pkgs.cosign
         pkgs.gitleaks
         pkgs.go_1_27
         pkgs.golangci-lint
@@ -30,6 +31,7 @@
         pkgs.just
         pkgs.reuse
         pkgs.syft
+        pkgs.zip
         pkgs.zensical
         (grant pkgs)
       ];
