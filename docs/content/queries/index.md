@@ -32,6 +32,28 @@ Several `Where` calls mean AND. The `OrderBy` and `ThenBy` functions have a `Des
 
 Inside a [subquery](subqueries.md), the same ideas have shorter names that don't take a context, like `Count()` and `Sum(selector)`.
 
+## Combining queries
+
+`Union`, `Concat`, `Intersect` and `Except` combine two queries that read the same type:
+
+```go
+staff := db.Source[User]().Where(func(u User) bool { return u.Role == "staff" })
+admins := db.Source[User]().Where(func(u User) bool { return u.Role == "admin" })
+
+people, err := staff.Union(admins).OrderBy(func(u User) any { return u.Name }).ToList(ctx)
+```
+
+| Method | SQL | Rows |
+|---|---|---|
+| `Union` | `UNION` | The rows of both, each one once |
+| `Concat` | `UNION ALL` | The rows of both, also the ones that appear twice |
+| `Intersect` | `INTERSECT` | The rows that both have |
+| `Except` | `EXCEPT` | The rows of the first that the second doesn't have |
+
+The query goes on after the combination, with `Where`, `OrderBy`, `Skip`, `Take`, `CountRows` and the rest. Each side can have its own `Where`, `OrderBy` and `Take`. If one side uses `Select`, the other one does too, and both pick the same number of values.
+
+Note that `Include` goes after the combination, not before it. A query from a [session](../sessions.md) has no set operations, so use `AsNoTracking()` first. MySQL has `INTERSECT` and `EXCEPT` from version 8.0.31.
+
 ## Choosing columns
 
 `Select` reads a struct literal with keyed fields, or a single value:
