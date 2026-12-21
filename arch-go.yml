@@ -21,6 +21,11 @@ dependenciesRules:
         - '^golinq/linq$'
         - '^golinq/migrate$'
 
+  - package: '^golinq/linqpq$'
+    shouldOnlyDependsOn:
+      internal:
+        - '^golinq/linqpq$'
+
   - package: '^golinq/migrate/runner$'
     shouldOnlyDependsOn:
       internal:
