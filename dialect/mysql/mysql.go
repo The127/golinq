@@ -48,6 +48,20 @@ func (Dialect) Paging(take, skip *int) string {
 	return clause
 }
 
+// UpsertClause writes ON DUPLICATE KEY UPDATE. MySQL has no conflict target, so any unique key of
+// the table that the row clashes with counts. Without assignments the row stays as it is, which
+// MySQL writes as a column that is set to itself, because INSERT IGNORE would also hide other errors.
+func (Dialect) UpsertClause(_, assignments []string, keyColumn string) string {
+	if len(assignments) == 0 {
+		return " ON DUPLICATE KEY UPDATE " + keyColumn + " = " + keyColumn
+	}
+
+	return " ON DUPLICATE KEY UPDATE " + strings.Join(assignments, ", ")
+}
+
+// IncomingColumn reads a column of the row that was proposed for insertion.
+func (Dialect) IncomingColumn(quotedColumn string) string { return "VALUES(" + quotedColumn + ")" }
+
 // LockClause writes FOR UPDATE or FOR SHARE, with NOWAIT or SKIP LOCKED. MySQL has them from version 8.0.1.
 func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
 	clause := " FOR UPDATE"

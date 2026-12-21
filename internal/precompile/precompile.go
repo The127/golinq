@@ -32,11 +32,11 @@ const generatedImport = "linqgen"
 var lambdaMethods = map[string]map[string]bool{
 	"Query": {
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
-		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true, "All": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true, "All": true, "Upsert": true, "InsertIgnore": true,
 	},
 	"Set": {
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
-		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true, "All": true,
+		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true, "All": true, "Upsert": true, "InsertIgnore": true,
 	},
 	"Grouped": {
 		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
@@ -303,7 +303,7 @@ func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Quali
 	}
 
 	lambdaCount := 1
-	if isLambdaFunction {
+	if isLambdaFunction || called.Name() == "Upsert" {
 		lambdaCount = 2
 	}
 

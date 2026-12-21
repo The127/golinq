@@ -119,7 +119,7 @@ func (state queryState) bulkStatement(set *bound) (string, []any, error) {
 
 	if set != nil {
 		var err error
-		if assignments, err = r.assignments(entity, *set); err != nil {
+		if assignments, err = r.assignments(entity, *set, "ExecuteUpdate"); err != nil {
 			return "", nil, err
 		}
 	}
@@ -160,10 +160,10 @@ func (state queryState) bulkProblem() error {
 }
 
 // assignments writes the SET list from the fields of the struct literal.
-func (r *renderer) assignments(entity *EntityMap, set bound) (string, error) {
+func (r *renderer) assignments(entity *EntityMap, set bound, method string) (string, error) {
 	projection, isLiteral := set.body.(Projection)
 	if !isLiteral || len(projection.Items) == 0 {
-		return "", errors.New("linq: ExecuteUpdate needs a function that returns a struct literal with the fields to set, like func(a Account) Account { return Account{Balance: 0} }")
+		return "", fmt.Errorf("linq: %s needs a function that returns a struct literal with the fields to set, like func(a Account) Account { return Account{Balance: 0} }", method)
 	}
 
 	items := make([]string, len(projection.Items))
@@ -175,7 +175,7 @@ func (r *renderer) assignments(entity *EntityMap, set bound) (string, error) {
 		case !found:
 			return "", fmt.Errorf("linq: %s has no mapped field %s to set", entity.Table, item.Field)
 		case field.Name == entity.Key:
-			return "", fmt.Errorf("linq: ExecuteUpdate can't set the key %s", field.Name)
+			return "", fmt.Errorf("linq: %s can't set the key %s", method, field.Name)
 		}
 
 		value, err := r.assignedValue(field, item.Value, set)
