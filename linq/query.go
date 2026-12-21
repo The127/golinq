@@ -104,6 +104,15 @@ func (state queryState) derivedEntity() *EntityMap {
 	return state.derived.entity
 }
 
+// entityOr is the entity of the derived table, or the one that other finds for a table of the mapping.
+func (derived *derivation) entityOr(other func() *EntityMap) *EntityMap {
+	if derived == nil {
+		return other()
+	}
+
+	return derived.entity
+}
+
 // derivation is the query that a query after Select reads from. The columns of
 // its derived table are named like the fields of the projected struct.
 type derivation struct {
@@ -115,6 +124,8 @@ type derivation struct {
 // joinSpec is one JOIN of a query, from Join or LeftJoin.
 type joinSpec struct {
 	innerType reflect.Type
+	// derived is set if the inner query went on after Select. Its statement is the joined table.
+	derived *derivation
 	// nullable is true for a LEFT JOIN, where the inner row can be absent.
 	nullable bool
 	// outerKey reads the rows before this join, innerKey reads the joined row.
@@ -285,12 +296,12 @@ func (q Query[T]) ToSQL() (string, []any, error) {
 
 // ToList runs the query and returns its rows.
 func (q Query[T]) ToList(ctx context.Context) ([]T, error) {
-	if q.readsColumns() {
-		return q.listColumns(ctx)
+	if _, _, isPair := pairTypes(q.entityType); isPair && q.projection == nil {
+		return nil, errors.New("linq: a query of joined rows can't be read as it is, pick the columns you need with Select")
 	}
 
-	if _, _, isPair := pairTypes(q.entityType); isPair {
-		return nil, errors.New("linq: a query of joined rows can't be read as it is, pick the columns you need with Select")
+	if q.readsColumns() {
+		return q.listColumns(ctx)
 	}
 
 	loads, err := q.planIncludes()
@@ -557,13 +568,22 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 	mainEntity := state.derivedEntity()
 
 	if mainEntity == nil {
-		for _, entityType := range leafTypes(state.entityType) {
-			if err := state.db.mapping.validate(entityType); err != nil {
-				return "", nil, err
-			}
+		mainType := leafTypes(state.entityType)[0]
+		if err := state.db.mapping.validate(mainType); err != nil {
+			return "", nil, err
 		}
 
-		mainEntity = state.db.mapping.forType(leafTypes(state.entityType)[0])
+		mainEntity = state.db.mapping.forType(mainType)
+	}
+
+	for _, join := range state.joins {
+		if join.derived != nil {
+			continue
+		}
+
+		if err := state.db.mapping.validate(join.innerType); err != nil {
+			return "", nil, err
+		}
 	}
 
 	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
@@ -574,7 +594,8 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 			return "", nil, errors.New("linq: " + join.problem)
 		}
 
-		r.rows = append(r.rows, source{alias: r.newAlias(), entity: state.db.mapping.forType(join.innerType)})
+		joined := join.derived.entityOr(func() *EntityMap { return state.db.mapping.forType(join.innerType) })
+		r.rows = append(r.rows, source{alias: r.newAlias(), entity: joined})
 		r.joins = append(r.joins, join)
 		r.topLevel[len(r.rows)-1] = true
 	}

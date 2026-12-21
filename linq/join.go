@@ -18,6 +18,8 @@ import (
 //		Where(func(p userOrder) bool { return p.Right.Total > 60 && p.Left.Age >= 18 }).
 //		Select(func(p userOrder) UserOrder { return UserOrder{Name: p.Left.Name, Total: p.Right.Total} })
 //
+// A query after Select can be either side. It joins as a derived table, a subquery in the JOIN.
+//
 // To join a third query, pass the joined query to Join again.
 //
 // Join is a function and not a method of Query, because Go can't give
@@ -30,8 +32,9 @@ import (
 func Join[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
+	q = q.over()
 
-	return Query[Pair[T, U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, U]](), inner.queryState, false, outer, innerBound)}
+	return Query[Pair[T, U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, U]](), inner.over().queryState, false, outer, innerBound)}
 }
 
 // LeftJoin is like Join, but keeps the rows of q that have no match. The right
@@ -42,13 +45,15 @@ func Join[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Que
 func LeftJoin[T, U, K any](q Query[T], inner Query[U], _ func(T) K, _ func(U) K) Query[Pair[T, *U]] {
 	outer, innerBound := q.nextLambda(), q.takeLambda()
 	innerBound.rowType = reflect.TypeFor[U]()
+	q = q.over()
 
-	return Query[Pair[T, *U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, *U]](), inner.queryState, true, outer, innerBound)}
+	return Query[Pair[T, *U]]{queryState: q.withJoin(reflect.TypeFor[Pair[T, *U]](), inner.over().queryState, true, outer, innerBound)}
 }
 
 // withJoin returns the state with one more join. The rows are then of type shape.
 func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable bool, outerKey, innerKey bound) queryState {
 	spec := &joinSpec{
+		derived:     inner.derived,
 		innerType:   inner.entityType,
 		nullable:    nullable,
 		outerKey:    outerKey,
@@ -58,14 +63,12 @@ func (state queryState) withJoin(shape reflect.Type, inner queryState, nullable 
 		ignoreFilters: inner.ignoreFilters,
 	}
 	switch {
+	case inner.problem != "":
+		spec.problem = inner.problem
 	case len(inner.joins) > 0:
 		spec.problem = "the inner query of a join can't have a join of its own"
 	case len(inner.orders) > 0 || inner.skip != nil || inner.take != nil:
 		spec.problem = "the inner query of a join can only have Where. Put OrderBy, Skip and Take after the join"
-	}
-
-	if inner.readsColumns() || state.readsColumns() {
-		state.problem = "a join can't have a query after Select on either side yet. Join the entities, and Select after the Join"
 	}
 
 	state.joins = append(slices.Clone(state.joins), spec)
