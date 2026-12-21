@@ -150,6 +150,9 @@ const (
 	SubMax
 	// SubIn is true if Value is one of the Selector values of the rows.
 	SubIn
+	// SubFirst is the Selector value of the first row in the order of Orders, after Skip rows.
+	// It is NULL if there is no such row.
+	SubFirst
 )
 
 // Subquery is a SELECT inside a lambda. Wheres and Selector read the rows of
@@ -167,6 +170,15 @@ type Subquery struct {
 	Wheres   []Node
 	Selector Node
 	Value    Node
+	// Orders and Skip only belong to SubFirst, which needs at least one order.
+	Orders []SubqueryOrder
+	Skip   int
+}
+
+// SubqueryOrder is one key of the ORDER BY of a subquery.
+type SubqueryOrder struct {
+	Key        Node
+	Descending bool
 }
 
 // GroupKey is the key of the group that a function after GroupBy reads, which

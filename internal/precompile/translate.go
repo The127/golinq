@@ -26,7 +26,7 @@ var stringFunctions = map[string]string{
 
 // subqueryKinds maps the terminal methods of linq.Query inside a lambda to constants of package linq.
 var subqueryKinds = map[string]string{
-	"Any": "SubAny", "Count": "SubCount", "Sum": "SubSum", "Avg": "SubAvg", "Min": "SubMin", "Max": "SubMax", "Contains": "SubIn",
+	"Any": "SubAny", "Count": "SubCount", "Sum": "SubSum", "Avg": "SubAvg", "Min": "SubMin", "Max": "SubMax", "Contains": "SubIn", "FirstValue": "SubFirst",
 }
 
 // translator turns the body of one lambda into Go source that builds the
@@ -292,7 +292,7 @@ func (t *translator) groupKeyPath(expr ast.Expr) (path []string, isKey bool, err
 // the like. The function reads one row of the group, like the one of a subquery.
 func (t *translator) groupAggregate(call *ast.CallExpr, function *types.Func) (string, error) {
 	kind, known := subqueryKinds[function.Name()]
-	if !known || function.Name() == "Any" || function.Name() == "Contains" {
+	if !known || function.Name() == "Any" || function.Name() == "Contains" || function.Name() == "FirstValue" {
 		return "", t.errorf(call, "a group has Count, Sum, Avg, Min and Max")
 	}
 
@@ -532,12 +532,22 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 
 	terminalReceiver := receiverName(function)
 	if !isTerminal || (terminalReceiver != "Query" && terminalReceiver != "OneToMany") {
-		return "", t.errorf(call, "%s can't be used inside a lambda, a subquery ends with Any, Count, Sum, Avg, Min, Max or Select(...).Contains", function.Name())
+		return "", t.errorf(call, "%s can't be used inside a lambda, a subquery ends with Any, Count, Sum, Avg, Min, Max, Select(...).Contains or Select(...).FirstValue", function.Name())
 	}
 
-	entityType, predicates, projection, navigation, err := t.subqueryRows(methodReceiver(call))
+	chain, err := t.subqueryRows(methodReceiver(call))
 	if err != nil {
 		return "", err
+	}
+
+	entityType, predicates, projection, navigation := chain.entityType, chain.predicates, chain.projection, chain.link
+
+	if function.Name() != "FirstValue" && (len(chain.orders) > 0 || chain.skip > 0) {
+		return "", t.errorf(call, "OrderBy and Skip in a subquery only work before FirstValue, because %s adds up or counts rows that Skip and the order don't change", function.Name())
+	}
+
+	if function.Name() == "FirstValue" && (projection == nil || len(chain.orders) == 0) {
+		return "", t.errorf(call, "FirstValue needs an OrderBy and a Select before it, because without them the first row and its value are not defined")
 	}
 
 	// Contains tests a value against the column that Select picked. Sum, Min
@@ -547,6 +557,8 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 	switch {
 	case function.Name() == "Contains":
 		value, selector = call.Args[0], projection
+	case function.Name() == "FirstValue":
+		selector = projection
 	case len(call.Args) == 1:
 		selector = call.Args[0]
 	}
@@ -595,6 +607,25 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		parts = append(parts, "Selector: "+translated)
 	}
 
+	if len(chain.orders) > 0 {
+		orders := make([]string, len(chain.orders))
+
+		for index, order := range chain.orders {
+			key, err := t.subqueryLambda(order.key, source)
+			if err != nil {
+				return "", err
+			}
+
+			orders[index] = fmt.Sprintf("{Key: %s, Descending: %t}", key, order.descending)
+		}
+
+		parts = append(parts, fmt.Sprintf("Orders: []%s.SubqueryOrder{%s}", t.qualifier, strings.Join(orders, ", ")))
+	}
+
+	if chain.skip > 0 {
+		parts = append(parts, fmt.Sprintf("Skip: %d", chain.skip))
+	}
+
 	return fmt.Sprintf("%s.Subquery{%s}", t.qualifier, strings.Join(parts, ", ")), nil
 }
 
@@ -635,10 +666,26 @@ type navigation struct {
 	field *ast.SelectorExpr
 }
 
-// subqueryRows follows db.Source[T]().Where(...).Select(...), or u.Orders.Where(...),
-// back to its start. It returns the source text of T, the predicates in order,
-// the function of Select if there is one, and the navigation if it starts there.
-func (t *translator) subqueryRows(expr ast.Expr) (entityType string, predicates []ast.Expr, projection ast.Expr, link *navigation, err error) {
+// subqueryChain is what the methods of a subquery before its last one say.
+type subqueryChain struct {
+	entityType string
+	predicates []ast.Expr
+	projection ast.Expr
+	link       *navigation
+	orders     []orderStep
+	skip       int
+}
+
+// orderStep is one OrderBy or ThenBy of a subquery.
+type orderStep struct {
+	key        ast.Expr
+	descending bool
+}
+
+// subqueryRows follows db.Source[T]().Where(...).OrderBy(...).Select(...), or u.Orders.Where(...),
+// back to its start. It returns the source text of T, the predicates and the order keys in
+// order, the function of Select if there is one, and the navigation if it starts there.
+func (t *translator) subqueryRows(expr ast.Expr) (subqueryChain, error) {
 	expr = ast.Unparen(expr)
 	if selector, isSelector := expr.(*ast.SelectorExpr); isSelector {
 		return t.navigationRows(selector)
@@ -655,35 +702,90 @@ func (t *translator) subqueryRows(expr ast.Expr) (entityType string, predicates 
 	case function != nil && function.Name() == "Source" && receiverName(function) == "DB":
 		indexed, hasTypeArgument := ast.Unparen(call.Fun).(*ast.IndexExpr)
 		if !hasTypeArgument {
-			return "", nil, nil, nil, t.errorf(call, "write the type of the table, like db.Source[Order]()")
+			return subqueryChain{}, t.errorf(call, "write the type of the table, like db.Source[Order]()")
 		}
 
 		var source bytes.Buffer
 		if err := format.Node(&source, t.fileSet, indexed.Index); err != nil {
-			return "", nil, nil, nil, err
+			return subqueryChain{}, err
 		}
 
-		return source.String(), nil, nil, nil, nil
-	case function != nil && function.Name() == "Where" && (receiverName(function) == "Query" || receiverName(function) == "OneToMany"):
-		entityType, predicates, projection, link, err = t.subqueryRows(methodReceiver(call))
-		return entityType, append(predicates, call.Args[0]), projection, link, err
-	case function != nil && function.Name() == "Select" && receiverName(function) == "Query":
-		entityType, predicates, _, link, err = t.subqueryRows(methodReceiver(call))
-		return entityType, predicates, call.Args[0], link, err
+		return subqueryChain{entityType: source.String()}, nil
+	case function != nil && (receiverName(function) == "Query" || receiverName(function) == "OneToMany"):
+		chain, err := t.subqueryRows(methodReceiver(call))
+		if err != nil {
+			return subqueryChain{}, err
+		}
+
+		return t.continueSubquery(chain, call, function)
 	}
 
-	return "", nil, nil, nil, t.errorf(expr, "a subquery must start with db.Source[T]() or a linq.OneToMany field and can continue with Where and Select")
+	return subqueryChain{}, t.errorf(expr, "a subquery must start with db.Source[T]() or a linq.OneToMany field and can continue with Where, OrderBy, Skip and Select")
 }
 
-func (t *translator) navigationRows(selector *ast.SelectorExpr) (string, []ast.Expr, ast.Expr, *navigation, error) {
+// continueSubquery adds one method of a chain, like Where or OrderBy, to what came before it.
+func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, function *types.Func) (subqueryChain, error) {
+	switch function.Name() {
+	case "Where":
+		if chain.skip > 0 {
+			return chain, t.errorf(call, "a Where after Skip would change which rows Skip leaves out. Put the Where before the Skip")
+		}
+
+		chain.predicates = append(chain.predicates, call.Args[0])
+	case "Select":
+		chain.projection = call.Args[0]
+	case "OrderBy", "OrderByDescending":
+		if chain.projection != nil || chain.skip > 0 {
+			return chain, t.errorf(call, "put %s before Select and Skip", function.Name())
+		}
+
+		chain.orders = append(chain.orders, orderStep{key: call.Args[0], descending: function.Name() == "OrderByDescending"})
+	case "ThenBy", "ThenByDescending":
+		if len(chain.orders) == 0 {
+			return chain, t.errorf(call, "%s needs an OrderBy before it", function.Name())
+		}
+
+		chain.orders = append(chain.orders, orderStep{key: call.Args[0], descending: function.Name() == "ThenByDescending"})
+	case "Skip":
+		count, err := t.constantCount(call.Args[0])
+		if err != nil {
+			return chain, err
+		}
+
+		chain.skip = count
+	case "Take":
+		return chain, t.errorf(call, "FirstValue takes one row, so leave out Take")
+	default:
+		return chain, t.errorf(call, "a subquery must start with db.Source[T]() or a linq.OneToMany field and can continue with Where, OrderBy, Skip and Select")
+	}
+
+	return chain, nil
+}
+
+// constantCount reads the number of Skip, which has to be a constant, because the SQL has no argument for it.
+func (t *translator) constantCount(expr ast.Expr) (int, error) {
+	value := t.info.Types[expr].Value
+	if value == nil || value.Kind() != constant.Int {
+		return 0, t.errorf(expr, "Skip in a subquery needs a constant number")
+	}
+
+	count, exact := constant.Int64Val(value)
+	if !exact || count < 0 {
+		return 0, t.errorf(expr, "Skip in a subquery needs a number of zero or more")
+	}
+
+	return int(count), nil
+}
+
+func (t *translator) navigationRows(selector *ast.SelectorExpr) (subqueryChain, error) {
 	selection := t.info.Selections[selector]
 
 	many, isMany := types.Unalias(t.info.TypeOf(selector)).(*types.Named)
 	if selection == nil || selection.Kind() != types.FieldVal || !isMany || many.Obj().Name() != "OneToMany" || many.Obj().Pkg().Path() != linqPackagePath {
-		return "", nil, nil, nil, t.errorf(selector, "a subquery must start with db.Source[T]() or a linq.OneToMany field")
+		return subqueryChain{}, t.errorf(selector, "a subquery must start with db.Source[T]() or a linq.OneToMany field")
 	}
 
-	return types.TypeString(many.TypeArgs().At(0), t.typeNames), nil, nil, &navigation{field: selector}, nil
+	return subqueryChain{entityType: types.TypeString(many.TypeArgs().At(0), t.typeNames), link: &navigation{field: selector}}, nil
 }
 
 // receiverName is the type name of a method's receiver, or "" for a function.
