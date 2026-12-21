@@ -28,7 +28,7 @@ The [getting started](https://the127.github.io/golinq/getting-started/) page wal
 
 ## Releases
 
-Every release has the `golinq` command as an archive for Linux, macOS and Windows. Releases are signed. To check a download, first get `checksums.txt` and `checksums.txt.sigstore.json` from the same release. Then run:
+Every release has the `golinq` command as an archive for Linux, macOS and Windows. Each archive has an SBOM, and the releases are signed. To check a download, first get `checksums.txt` and `checksums.txt.sigstore.json` from the same release. Then run:
 
 ```sh
 cosign verify-blob checksums.txt \

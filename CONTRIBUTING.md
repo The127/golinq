@@ -34,7 +34,7 @@ git tag -s v0.1.0 -m v0.1.0
 git push origin v0.1.0
 ```
 
-The release workflow runs every check again, then builds the `golinq` command for Linux, macOS and Windows. It signs the checksums with Sigstore, attests the build provenance of each archive and creates the GitHub release. The notes list the commits since the last tag, grouped by commit type. A tag with a suffix, like `v0.2.0-rc.1`, makes a prerelease. `just release-check` builds the archives locally, and `just release-notes <tag> <previous tag>` writes the notes.
+The release workflow runs every check again, then GoReleaser, as `.goreleaser.yaml` says, builds the `golinq` command for Linux, macOS and Windows. It writes an SBOM for each archive, signs the checksums with Sigstore and creates the GitHub release. The workflow also attests the build provenance of the archives. The notes list the commits since the last tag, grouped by commit type. A tag with a suffix, like `v0.2.0-rc.1`, makes a prerelease. `just release-check` checks the config and builds the archives locally, without signing or publishing.
 
 ## License
 
