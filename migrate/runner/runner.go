@@ -11,9 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
-	"github.com/The127/golinq/dialect/mysql"
-	"github.com/The127/golinq/dialect/postgres"
 	"github.com/The127/golinq/dialect/sqlite"
 	"github.com/The127/golinq/linq"
 	"github.com/The127/golinq/migrate"
@@ -28,25 +27,28 @@ import (
 //
 // configure registers the entities and applies the configurations. It is nil
 // in a program that doesn't read the model.
-func Main(configure func(*linq.DB) error) int {
-	return run(os.Args[1:], configure, os.Stdout, os.Stderr)
+//
+// The program passes the databases that it can reach, and not all of them: a
+// dialect package needs the driver module of its database, and the module of
+// the user would need every driver in its go.mod otherwise.
+func Main(configure func(*linq.DB) error, providers ...Provider) int {
+	return run(os.Args[1:], configure, providers, os.Stdout, os.Stderr)
 }
 
-type provider struct {
-	dialect interface {
+// Provider is a database that the runner can migrate.
+type Provider struct {
+	// Name is what --provider says, like postgres.
+	Name string
+	// Dialect writes the SQL of the database.
+	Dialect interface {
 		linq.Dialect
 		migrate.Dialect
 	}
-	driver string
+	// Driver is the name that the database/sql driver registers, like pgx.
+	Driver string
 }
 
-var providers = map[string]provider{
-	"postgres": {postgres.Dialect{}, "pgx"},
-	"mysql":    {mysql.Dialect{}, "mysql"},
-	"sqlite":   {sqlite.Dialect{}, "sqlite"},
-}
-
-func run(arguments []string, configure func(*linq.DB) error, stdout, stderr io.Writer) int {
+func run(arguments []string, configure func(*linq.DB) error, providers []Provider, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
 		fmt.Fprintln(stderr, "golinq runner: a command is missing")
 		return 2
@@ -71,7 +73,7 @@ func run(arguments []string, configure func(*linq.DB) error, stdout, stderr io.W
 	case "snapshot":
 		err = printSnapshot(configure, stdout)
 	case "list", "update":
-		err = withMigrator(*providerName, *connection, *driver, func(ctx context.Context, migrator *migrate.Migrator) error {
+		err = withMigrator(providers, *providerName, *connection, *driver, func(ctx context.Context, migrator *migrate.Migrator) error {
 			if arguments[0] == "list" {
 				return printMigrations(ctx, migrator, stdout)
 			}
@@ -100,7 +102,9 @@ func printSnapshot(configure func(*linq.DB) error, stdout io.Writer) error {
 		return errors.New("there is no model. Write a function ConfigureModel(db *linq.DB) error")
 	}
 
-	db := linq.Open(nil, postgres.Dialect{})
+	// The schema of the model doesn't depend on the database. The dialect of SQLite is the one that
+	// needs no driver module, so the program can be built in a module that has no driver at all.
+	db := linq.Open(nil, sqlite.Dialect{})
 	if err := configure(db); err != nil {
 		return err
 	}
@@ -120,18 +124,20 @@ func printSnapshot(configure func(*linq.DB) error, stdout io.Writer) error {
 	return err
 }
 
-func withMigrator(providerName, connection, driver string, use func(context.Context, *migrate.Migrator) error) error {
-	chosen, known := providers[providerName]
-	if !known {
-		return fmt.Errorf("the provider %q is not known, use postgres or mysql", providerName)
+func withMigrator(providers []Provider, providerName, connection, driver string, use func(context.Context, *migrate.Migrator) error) error {
+	index := slices.IndexFunc(providers, func(candidate Provider) bool { return candidate.Name == providerName })
+	if index < 0 {
+		return fmt.Errorf("the provider %q is not known, use postgres, mysql or sqlite", providerName)
 	}
+
+	chosen := providers[index]
 
 	if connection == "" {
 		return errors.New("the connection string is missing")
 	}
 
 	if driver == "" {
-		driver = chosen.driver
+		driver = chosen.Driver
 	}
 
 	conn, err := sql.Open(driver, connection)
@@ -140,7 +146,7 @@ func withMigrator(providerName, connection, driver string, use func(context.Cont
 	}
 	defer conn.Close()
 
-	return use(context.Background(), migrate.NewMigrator(conn, chosen.dialect, migrate.Registered()))
+	return use(context.Background(), migrate.NewMigrator(conn, chosen.Dialect, migrate.Registered()))
 }
 
 func printMigrations(ctx context.Context, migrator *migrate.Migrator, stdout io.Writer) error {
