@@ -142,3 +142,30 @@ func TestJoinOfTwoQueriesAfterSelectWritesTwoDerivedTablesAndNumbersTheArguments
 		})
 	}
 }
+
+func TestJoinAfterTheSelectOfAJoin(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+
+			// act
+			rows, err := linq.Join(
+				linq.Join(db.Source[User](), db.Source[Order](), func(u User) int { return u.ID }, func(o Order) int { return o.UserID }).
+					Select(func(p linq.Pair[User, Order]) OrderRow { return OrderRow{UserID: p.Left.ID, Total: p.Right.Total} }),
+				db.Source[User](),
+				func(r OrderRow) int { return r.UserID },
+				func(u User) int { return u.ID },
+			).
+				Where(func(p linq.Pair[OrderRow, User]) bool { return p.Left.Total == 10 }).
+				Select(func(p linq.Pair[OrderRow, User]) SpenderRow { return SpenderRow{Name: p.Right.Name, Total: p.Left.Total} }).
+				ToList(ctx)
+
+			// assert
+			if err != nil || len(rows) != 1 || rows[0] != (SpenderRow{Name: "Cid", Total: 10}) {
+				t.Errorf("got %v and %v, want Cid with 10", rows, err)
+			}
+		})
+	}
+}
