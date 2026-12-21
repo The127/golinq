@@ -186,3 +186,32 @@ func TestDatabaseUpdateNeedsADatabase(t *testing.T) {
 		t.Errorf("got %d, %s", code, stderr)
 	}
 }
+
+func TestVersionFlagPrintsTheVersion(t *testing.T) {
+	// act
+	code, stdout, stderr := runCommand(t, "--version")
+
+	// assert
+	if code != 0 || !strings.Contains(stdout, "golinq version "+buildVersion()) {
+		t.Errorf("got exit code %d, %q and %q", code, stdout, stderr)
+	}
+}
+
+func TestBuildVersionPrefersTheOneOfTheReleaseBuild(t *testing.T) {
+	// arrange
+	previous := version
+	t.Cleanup(func() { version = previous })
+
+	version = "v1.2.3"
+
+	// act and assert
+	if got := buildVersion(); got != "v1.2.3" {
+		t.Errorf("got %q, want v1.2.3", got)
+	}
+
+	version = ""
+
+	if got := buildVersion(); got == "" {
+		t.Error("a build without a release version still has a name")
+	}
+}
