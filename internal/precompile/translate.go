@@ -998,13 +998,13 @@ func (t *translator) windowSpec(expr ast.Expr) ([]string, error) {
 			}
 
 			orders = append([]string{fmt.Sprintf("{Key: %s, Descending: %t}", key, function.Name() == "OrderByDescending")}, orders...)
-		case "Rows":
+		case "Rows", "Range", "Groups":
 			var err error
-			if frame, err = t.windowFrame(call); err != nil {
+			if frame, err = t.windowFrame(call, function.Name()); err != nil {
 				return nil, err
 			}
 		default:
-			return nil, t.errorf(call, "%s can't be in the middle of a window. Use PartitionBy, OrderBy, OrderByDescending or Rows", function.Name())
+			return nil, t.errorf(call, "%s can't be in the middle of a window. Use PartitionBy, OrderBy, OrderByDescending, Rows, Range or Groups", function.Name())
 		}
 
 		expr = methodReceiver(call)
@@ -1027,7 +1027,7 @@ func (t *translator) windowSpec(expr ast.Expr) ([]string, error) {
 	return spec, nil
 }
 
-func (t *translator) windowFrame(call *ast.CallExpr) (string, error) {
+func (t *translator) windowFrame(call *ast.CallExpr, method string) (string, error) {
 	from, err := t.frameEdge(call.Args[0])
 	if err != nil {
 		return "", err
@@ -1038,7 +1038,7 @@ func (t *translator) windowFrame(call *ast.CallExpr) (string, error) {
 		return "", err
 	}
 
-	return fmt.Sprintf("Frame: &%s.WindowFrame{From: %s, To: %s}", t.qualifier, from, to), nil
+	return fmt.Sprintf("Frame: &%s.WindowFrame{From: %s, To: %s, Mode: %s.Frame%s}", t.qualifier, from, to, t.qualifier, method), nil
 }
 
 // frameEdge reads linq.UnboundedPreceding, linq.CurrentRow, linq.UnboundedFollowing, linq.Preceding(2) or linq.Following(2).

@@ -1293,10 +1293,35 @@ func (r *renderer) windowOver(node WindowCall) (string, error) {
 			return "", err
 		}
 
-		over = append(over, "ROWS BETWEEN "+from+" AND "+to)
+		unit, err := r.frameUnit(node.Frame.Mode)
+		if err != nil {
+			return "", err
+		}
+
+		over = append(over, unit+" BETWEEN "+from+" AND "+to)
 	}
 
 	return strings.Join(over, " "), nil
+}
+
+// GroupsFrameDialect is a dialect that has GROUPS frames in a window, which MySQL doesn't.
+type GroupsFrameDialect interface {
+	GroupsFrames() bool
+}
+
+func (r *renderer) frameUnit(mode FrameMode) (string, error) {
+	switch mode {
+	case FrameRange:
+		return "RANGE", nil
+	case FrameGroups:
+		if dialect, canGroup := r.dialect.(GroupsFrameDialect); !canGroup || !dialect.GroupsFrames() {
+			return "", errors.New("linq: this database has no GROUPS frame in a window. Use Rows or Range")
+		}
+
+		return "GROUPS", nil
+	}
+
+	return "ROWS", nil
 }
 
 func (r *renderer) frameEdge(edge FrameEdge) (string, error) {

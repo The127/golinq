@@ -49,6 +49,16 @@ func Preceding(_ int) FrameBound { return FrameBound{} }
 // Following is the row that is count rows after the current one.
 func Following(_ int) FrameBound { return FrameBound{} }
 
+// Range sets the rows that an aggregate or FirstValue and LastValue read, like Rows does, but the
+// ends count the value of the order key and not rows. Rows with an equal key are peers, and
+// CurrentRow includes all of them. Preceding(20) of OrderBy(o.Total) reaches the rows with a total up to
+// 20 less. A number needs one order key that is a number, and a whole number as the offset.
+func (Window) Range(_, _ FrameBound) Window { panic(outsideLambda) }
+
+// Groups sets the rows that an aggregate or FirstValue and LastValue read, like Rows does, but the
+// ends count groups of peers, which are rows with an equal order key. MySQL doesn't have it.
+func (Window) Groups(_, _ FrameBound) Window { panic(outsideLambda) }
+
 // Rows sets the rows that an aggregate or FirstValue and LastValue read, from
 // one end to the other, like Rows(linq.UnboundedPreceding, linq.CurrentRow) for
 // a running total. Without Rows, a window with an order reads from the first

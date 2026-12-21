@@ -260,8 +260,24 @@ type FrameEdge struct {
 	Offset Node
 }
 
-// WindowFrame is the ROWS BETWEEN of a window.
-type WindowFrame struct{ From, To FrameEdge }
+// FrameMode says what a frame counts.
+type FrameMode int
+
+// The modes of a frame. Rows is the zero value, so a frame that doesn't name one counts rows.
+const (
+	// FrameRows counts rows: ROWS BETWEEN.
+	FrameRows FrameMode = iota
+	// FrameRange counts the value of the order key, and rows with an equal key are peers: RANGE BETWEEN.
+	FrameRange
+	// FrameGroups counts groups of peers: GROUPS BETWEEN.
+	FrameGroups
+)
+
+// WindowFrame is the ROWS, RANGE or GROUPS BETWEEN of a window.
+type WindowFrame struct {
+	From, To FrameEdge
+	Mode     FrameMode
+}
 
 // WindowCall is a window function with its OVER. Arg is the value it reads,
 // like the column to add up. Number is the count of NTILE, or the offset of
