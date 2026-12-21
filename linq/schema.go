@@ -107,6 +107,10 @@ func (mapping *Mapping) tableOf(entityType reflect.Type) (migrate.Table, error) 
 
 	table := migrate.Table{Name: entity.Table}
 	for _, field := range entity.Fields {
+		if field.Xmin {
+			continue // every table of PostgreSQL has it already
+		}
+
 		column, err := columnOf(entityType.Field(field.Index), field)
 		if err != nil {
 			return table, fmt.Errorf("linq: %s.%s: %w", entityType.Name(), field.Name, err)

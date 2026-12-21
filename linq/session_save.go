@@ -18,6 +18,13 @@ type returningDialect interface {
 	Returning(columns ...string) string
 }
 
+// xminDialect is a dialect that has xmin on every row, which a field marked as xmin reads as the
+// version. The new version comes from RETURNING, so it is a returningDialect too.
+type xminDialect interface {
+	returningDialect
+	UsesXmin() bool
+}
+
 // operation writes one change. It puts the values that the database gave, like
 // a generated key, into the entity right away, so the interceptors that run
 // before the commit can read them.
@@ -237,7 +244,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 
 		var previousVersion reflect.Value
 
-		if facts.version != nil {
+		if facts.version != nil && !facts.version.Xmin {
 			previousVersion = copyOfValue(row.Field(facts.version.Index))
 			row.Field(facts.version.Index).Set(integerValue(row.Field(facts.version.Index).Type(), 1))
 		}
@@ -248,7 +255,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 					row.Field(field.Index).Set(previous[position])
 				}
 
-				if facts.version != nil {
+				if facts.version != nil && !facts.version.Xmin {
 					row.Field(facts.version.Index).Set(previousVersion)
 				}
 			},
@@ -272,7 +279,7 @@ func (facts entityFacts) leftToDatabase(row reflect.Value, generatesKey bool) []
 		isGeneratedKey := field.Name == facts.key.Name && generatesKey
 		hasEmptyDefault := field.DefaultSQL != "" && !facts.isVersion(field) && row.Field(field.Index).IsZero()
 
-		if isGeneratedKey || hasEmptyDefault {
+		if isGeneratedKey || hasEmptyDefault || field.Xmin {
 			left = append(left, field)
 		}
 	}
@@ -408,7 +415,7 @@ func (s *Session) updateOf(tracked *entry) (operation, error) {
 
 	var newVersion reflect.Value
 
-	if facts.version != nil {
+	if facts.version != nil && !facts.version.Xmin {
 		newVersion = integerValue(row.Field(facts.version.Index).Type(), integerOf(reflect.ValueOf(tracked.original[facts.position(facts.version.Name)]))+1)
 		arguments = append(arguments, newVersion.Interface())
 		assignments = append(assignments, s.db.dialect.QuoteIdentifier(facts.version.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
@@ -418,7 +425,12 @@ func (s *Session) updateOf(tracked *entry) (operation, error) {
 	statement := "UPDATE " + s.db.dialect.QuoteIdentifier(facts.entity.Table) + " SET " + strings.Join(assignments, ", ") + " WHERE " + where
 
 	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
-		if err := s.runChange(ctx, tx, tracked, statement, arguments); err != nil {
+		if facts.version != nil && facts.version.Xmin {
+			var err error
+			if newVersion, err = s.runChangeReturningXmin(ctx, tx, tracked, statement, arguments); err != nil {
+				return applied{}, err
+			}
+		} else if err := s.runChange(ctx, tx, tracked, statement, arguments); err != nil {
 			return applied{}, err
 		}
 
@@ -466,6 +478,26 @@ func (s *Session) rowCondition(tracked *entry, arguments []any) (string, []any) 
 	}
 
 	return condition, arguments
+}
+
+// runChangeReturningXmin runs an UPDATE that has to match exactly one row, and returns the xmin
+// that the row has now. It is the version, and only the database can tell it.
+func (s *Session) runChangeReturningXmin(ctx context.Context, tx *sql.Tx, tracked *entry, statement string, arguments []any) (reflect.Value, error) {
+	facts := tracked.facts
+	returning, _ := s.db.dialect.(returningDialect)
+
+	version := reflect.New(facts.entityType.Field(facts.version.Index).Type)
+
+	err := tx.QueryRowContext(ctx, statement+returning.Returning(facts.version.Column), argumentsFor(s.db.dialect, arguments)...).Scan(version.Interface())
+	if errors.Is(err, sql.ErrNoRows) {
+		return reflect.Value{}, &ConcurrencyError{Entity: facts.entityType.Name(), Key: tracked.original[facts.position(facts.key.Name)]}
+	}
+
+	if err != nil {
+		return reflect.Value{}, s.db.translate(err, facts.entity.Table)
+	}
+
+	return version.Elem(), nil
 }
 
 // runChange runs an UPDATE or DELETE that has to match exactly one row.

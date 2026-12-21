@@ -150,6 +150,22 @@ for attempt := 0; attempt < 3; attempt++ {
 
 The version is an ordinary `NOT NULL` integer column, so [migrations](migrations.md) create it. A struct can have one version field, and it can't be the key.
 
+### The xmin of PostgreSQL
+
+On PostgreSQL, you can use the `xmin` of the row as the version, so the table needs no version column. Every row has `xmin`, and PostgreSQL sets it to the transaction that last wrote the row. Mark a `uint32` field with the tag `db:",xmin"`, or call `IsXmin()` on the property:
+
+```go
+type Account struct {
+	ID      int
+	Balance int
+	Version uint32 `db:",xmin"`
+}
+```
+
+The field is not a column, so [migrations](migrations.md) create nothing for it. A session reads it with the row, and every `INSERT` and `UPDATE` returns the new one with `RETURNING`. Updates and deletes match the row only if `xmin` is still the one the session read, and a conflict works like with an integer version.
+
+Note that every write to the row changes `xmin`, also one that sets a column to the value it had. A conflict can therefore come from a change that you wouldn't call one. With another database, a session refuses an entity with an `xmin` field.
+
 ### Without a version
 
 An entity without a version still fails with a conflict if its row is gone. It doesn't notice that someone changed the row, so the last write wins.

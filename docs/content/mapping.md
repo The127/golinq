@@ -30,7 +30,7 @@ func (Author) TableName() string { return "writers" }
 func (Stock) Keyless() {}       // a struct without a key, for example with a composite key
 ```
 
-A field with the tag `db:",version"` is the version of the row. A [session](sessions.md) uses it to notice that someone else changed the row.
+A field with the tag `db:",version"` is the version of the row. A [session](sessions.md) uses it to notice that someone else changed the row. On PostgreSQL, the tag `db:",xmin"` uses the row's own `xmin` instead, with no column.
 
 ## JSON columns
 
