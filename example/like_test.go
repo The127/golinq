@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/example/myfuncs"
-	"golinq/linq"
-	"golinq/linqpq"
+	"github.com/The127/golinq/example/myfuncs"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/linqpq"
 )
 
 func userNames(users []User) []string {

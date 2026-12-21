@@ -4,8 +4,8 @@ golinq supports PostgreSQL, MySQL and SQLite. You pick one when you open the dat
 
 ```go
 import (
-	"golinq/dialect/postgres"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
 )
 
 db := linq.Open(conn, postgres.Dialect{})
@@ -46,8 +46,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"golinq/dialect/sqlite"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/sqlite"
+	"github.com/The127/golinq/linq"
 )
 
 conn, err := sql.Open("sqlite", "file:test.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")

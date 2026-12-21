@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func balances(t *testing.T, conn *sql.DB) []string {

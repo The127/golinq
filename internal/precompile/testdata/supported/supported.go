@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 type User struct {

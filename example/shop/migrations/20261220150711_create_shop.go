@@ -2,7 +2,7 @@
 
 package migrations
 
-import "golinq/migrate"
+import "github.com/The127/golinq/migrate"
 
 func init() {
 	migrate.Register(migrate.Migration{

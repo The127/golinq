@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/migrate"
+	"github.com/The127/golinq/migrate"
 )
 
 func TestGeneratedFileIsGoThatRegistersTheMigration(t *testing.T) {

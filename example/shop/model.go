@@ -3,8 +3,9 @@
 package shop
 
 import (
-	"golinq/linq"
 	"time"
+
+	"github.com/The127/golinq/linq"
 )
 
 // Customer is a person who orders.

@@ -1,6 +1,6 @@
 package unsupported
 
-import "golinq/linq"
+import "github.com/The127/golinq/linq"
 
 type User struct{ Name string }
 

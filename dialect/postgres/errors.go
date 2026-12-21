@@ -2,8 +2,9 @@ package postgres
 
 import (
 	"errors"
-	"golinq/linq"
 	"reflect"
+
+	"github.com/The127/golinq/linq"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )

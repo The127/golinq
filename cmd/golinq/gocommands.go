@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"golinq/internal/precompile"
 	"io"
 	"os"
 	"os/exec"
+
+	"github.com/The127/golinq/internal/precompile"
 
 	"github.com/urfave/cli/v3"
 )

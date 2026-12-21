@@ -2,8 +2,9 @@ package mysql
 
 import (
 	"errors"
-	"golinq/linq"
 	"regexp"
+
+	"github.com/The127/golinq/linq"
 
 	gomysql "github.com/go-sql-driver/mysql"
 )

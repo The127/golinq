@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/dialect/mysql"
-	"golinq/dialect/postgres"
-	"golinq/migrate"
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/migrate"
 )
 
 func namedKeySnapshot(name string) migrate.Snapshot {

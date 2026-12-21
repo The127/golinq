@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func countRows(t *testing.T, conn *sql.DB, table string) int {

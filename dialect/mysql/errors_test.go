@@ -7,8 +7,8 @@ import (
 
 	gomysql "github.com/go-sql-driver/mysql"
 
-	"golinq/dialect/mysql"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/linq"
 )
 
 func TestClassifyErrorReadsTheNumberAndTheMessage(t *testing.T) {

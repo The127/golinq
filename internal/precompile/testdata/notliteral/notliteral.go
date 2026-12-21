@@ -1,6 +1,6 @@
 package notliteral
 
-import "golinq/linq"
+import "github.com/The127/golinq/linq"
 
 type User struct{ Age int }
 

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"golinq/dialect/postgres"
-	"golinq/linq"
-	"golinq/migrate"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/migrate"
 )
 
 // Everything has a field of each kind that a column can have.

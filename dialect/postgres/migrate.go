@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"golinq/migrate"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/The127/golinq/migrate"
 )
 
 var _ migrate.Dialect = Dialect{}

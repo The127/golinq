@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func TestBeforeInsertCanChangeTheEntity(t *testing.T) {

@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"golinq/migrate"
 	"hash/fnv"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/The127/golinq/migrate"
 )
 
 // Snapshot describes the schema of the model: the entities that were added

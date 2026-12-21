@@ -3,9 +3,10 @@ package mysql
 
 import (
 	"fmt"
-	"golinq/linq"
 	"strconv"
 	"strings"
+
+	"github.com/The127/golinq/linq"
 )
 
 // Dialect writes the SQL of MySQL.

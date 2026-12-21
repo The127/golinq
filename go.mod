@@ -1,4 +1,4 @@
-module golinq
+module github.com/The127/golinq
 
 go 1.27.5
 

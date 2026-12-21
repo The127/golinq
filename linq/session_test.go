@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"golinq/dialect/mysql"
-	"golinq/dialect/postgres"
-	"golinq/dialect/sqlite"
-	"golinq/internal/dbtest"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/dialect/sqlite"
+	"github.com/The127/golinq/internal/dbtest"
+	"github.com/The127/golinq/linq"
 )
 
 type account struct {

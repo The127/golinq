@@ -1,6 +1,6 @@
 package badwindow
 
-import "golinq/linq"
+import "github.com/The127/golinq/linq"
 
 type Order struct{ ID, UserID, Total int }
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 // UserTotals is what the orders of one user add up to.

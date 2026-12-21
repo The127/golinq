@@ -7,13 +7,13 @@ import (
 	"slices"
 	"testing"
 
-	"golinq/dialect/mysql"
-	"golinq/dialect/postgres"
-	"golinq/dialect/sqlite"
-	"golinq/example/shop"
-	_ "golinq/example/shop/migrations"
-	"golinq/internal/dbtest"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/dialect/sqlite"
+	"github.com/The127/golinq/example/shop"
+	_ "github.com/The127/golinq/example/shop/migrations"
+	"github.com/The127/golinq/internal/dbtest"
+	"github.com/The127/golinq/linq"
 )
 
 // A program can bring its own database up to date. Importing the package of

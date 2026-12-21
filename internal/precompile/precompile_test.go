@@ -90,7 +90,7 @@ func TestOverlayAddsTheImportItNeeds(t *testing.T) {
 
 	rewritten := readRewrittenFile(t, overlayPath, "noimport.go")
 
-	if want := `package noimport; import linqgen "golinq/linq"`; !strings.Contains(rewritten, want) {
+	if want := `package noimport; import linqgen "github.com/The127/golinq/linq"`; !strings.Contains(rewritten, want) {
 		t.Errorf("rewritten file lacks %q:\n%s", want, rewritten)
 	}
 }

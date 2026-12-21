@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/dialect/sqlite"
-	"golinq/linq"
-	"golinq/migrate"
+	"github.com/The127/golinq/dialect/sqlite"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/migrate"
 )
 
 func TestClassifyErrorReadsTheMessage(t *testing.T) {

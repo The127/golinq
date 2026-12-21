@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 // olderThan shows that a predicate can come out of a function and keep its parameter.

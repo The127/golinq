@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 type folder struct {

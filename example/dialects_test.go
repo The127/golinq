@@ -8,9 +8,9 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"golinq/dialect/mysql"
-	"golinq/dialect/postgres"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
 )
 
 // dialectFixture is everything a test needs to run against one database.

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/dialect/postgres"
-	"golinq/linq"
-	"golinq/linqpq"
-	"golinq/migrate"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/linqpq"
+	"github.com/The127/golinq/migrate"
 )
 
 // withProfiles adds ann (dark, font 12, score 1.5, tags a and b), bob (light, font 20,

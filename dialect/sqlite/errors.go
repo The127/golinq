@@ -1,9 +1,10 @@
 package sqlite
 
 import (
-	"golinq/linq"
 	"regexp"
 	"strings"
+
+	"github.com/The127/golinq/linq"
 )
 
 var _ linq.ErrorClassifier = Dialect{}

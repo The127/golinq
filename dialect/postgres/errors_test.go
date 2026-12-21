@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"golinq/dialect/postgres"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
 	"os"
 	"testing"
 

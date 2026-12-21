@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/dialect/postgres"
-	"golinq/linq"
-	"golinq/migrate"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/migrate"
 )
 
 type taggedAccount struct {
