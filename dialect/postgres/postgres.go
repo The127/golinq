@@ -46,6 +46,9 @@ func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
 	return clause
 }
 
+// GroupsFrames says that a window can have a GROUPS frame.
+func (Dialect) GroupsFrames() bool { return true }
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 

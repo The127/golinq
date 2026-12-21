@@ -277,3 +277,76 @@ func TestAWindowIsRefusedInAWhere(t *testing.T) {
 		t.Errorf("got %v, want an error that says a window function can't be in a Where", err)
 	}
 }
+
+func countsOf(rows []RunningOrder) []int {
+	result := make([]int, len(rows))
+	for index, row := range rows {
+		result[index] = row.Running
+	}
+
+	return result
+}
+
+func TestARangeFrameReadsTheRowsWithinTheValueOfTheOrder(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+
+			// act
+			within, withinErr := db.Source[Order]().
+				Select(func(o Order) RunningOrder {
+					return RunningOrder{ID: o.ID, Running: linq.Over().OrderBy(o.Total).Range(linq.Preceding(20), linq.CurrentRow).Sum(o.Total)}
+				}).
+				OrderBy(func(r RunningOrder) any { return r.ID }).
+				ToList(ctx)
+			peers, peersErr := db.Source[Order]().
+				Select(func(o Order) RunningOrder {
+					return RunningOrder{ID: o.ID, Running: linq.Over().OrderBy(o.UserID).Range(linq.UnboundedPreceding, linq.CurrentRow).Count()}
+				}).
+				OrderBy(func(r RunningOrder) any { return r.ID }).
+				ToList(ctx)
+
+			// assert
+			if withinErr != nil || peersErr != nil {
+				t.Fatal(withinErr, peersErr)
+			}
+
+			if !slices.Equal(countsOf(within), []int{50, 120, 10}) || !slices.Equal(countsOf(peers), []int{2, 2, 3}) {
+				t.Errorf("got %v and %v, want 50, 120, 10 and 2, 2, 3, where equal keys are peers", countsOf(within), countsOf(peers))
+			}
+		})
+	}
+}
+
+func TestAGroupsFrameReadsWholeGroupsOfEqualKeys(t *testing.T) {
+	for _, fixture := range fixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			// arrange
+			ctx := context.Background()
+			db := fixture.withDatabase(t)
+
+			// act
+			groups, err := db.Source[Order]().
+				Select(func(o Order) RunningOrder {
+					return RunningOrder{ID: o.ID, Running: linq.Over().OrderBy(o.UserID).Groups(linq.Preceding(1), linq.CurrentRow).Count()}
+				}).
+				OrderBy(func(r RunningOrder) any { return r.ID }).
+				ToList(ctx)
+
+			// assert
+			if fixture.name == "mysql" {
+				if err == nil || !strings.Contains(err.Error(), "GROUPS") {
+					t.Errorf("got %v, want an error that says MySQL has no GROUPS frame", err)
+				}
+
+				return
+			}
+
+			if err != nil || !slices.Equal(countsOf(groups), []int{2, 2, 3}) {
+				t.Errorf("got %v (%v), want 2, 2, 3", countsOf(groups), err)
+			}
+		})
+	}
+}

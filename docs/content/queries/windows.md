@@ -54,11 +54,12 @@ Running: linq.Over().PartitionBy(o.UserID).OrderBy(o.ID).Rows(linq.UnboundedPrec
 Moving:  linq.Over().OrderBy(o.ID).Rows(linq.Preceding(2), linq.CurrentRow).Sum(o.Total),
 ```
 
-The ends are `linq.UnboundedPreceding`, `linq.Preceding(n)`, `linq.CurrentRow`, `linq.Following(n)` and `linq.UnboundedFollowing`. Note that without a frame, `LastValue` returns the current row. For the last row of the group, use `Rows(linq.UnboundedPreceding, linq.UnboundedFollowing)`.
+The ends are `linq.UnboundedPreceding`, `linq.Preceding(n)`, `linq.CurrentRow`, `linq.Following(n)` and `linq.UnboundedFollowing`.
+
+`Rows` counts rows. `Range` counts the value of the order key instead, and rows with an equal key are peers, so `CurrentRow` includes all of them. `Groups` counts groups of peers. For the totals 10, 50 and 70, `OrderBy(o.Total).Range(linq.Preceding(20), linq.CurrentRow).Sum(o.Total)` adds up the rows with a total of at most 20 less than the current one. A `Range` with a number as its end needs one order key that is a number, and a whole number as the offset. MySQL has no `Groups`, and a window that uses it returns an error. Note that without a frame, `LastValue` returns the current row. For the last row of the group, use `Rows(linq.UnboundedPreceding, linq.UnboundedFollowing)`.
 
 ## Limits
 
 - Write the whole window in the lambda. A lambda has one `return`, so a window can't be a variable, and each field repeats its `linq.Over()`.
-- A frame counts rows with `Rows`. `Range` and `Groups` frames aren't there yet.
 - A window function can't be inside an aggregate or in `Where`, `GroupBy` or a join key.
 - Both PostgreSQL and MySQL 8 support all of these. MySQL before 8.0 doesn't have window functions.

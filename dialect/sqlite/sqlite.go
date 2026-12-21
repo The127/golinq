@@ -37,6 +37,9 @@ func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " 
 // Concat uses "||".
 func (Dialect) Concat(left, right string) string { return "(" + left + " || " + right + ")" }
 
+// GroupsFrames says that a window can have a GROUPS frame, which SQLite has from version 3.28.
+func (Dialect) GroupsFrames() bool { return true }
+
 // Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
 func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {
