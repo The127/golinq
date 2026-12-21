@@ -279,7 +279,7 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 
 			holder, principal := mapping.forType(holderType), mapping.forType(principalType)
 
-			principalColumn, err := principal.keyColumn(principalType.Name())
+			principalColumn, err := mapping.principalColumn(ownerType, field.Name)
 			if err != nil {
 				return fmt.Errorf("linq: %w", err)
 			}
@@ -370,6 +370,11 @@ func indexOf(entity *EntityMap, index IndexMap, namer ConstraintNamer) (migrate.
 	}
 
 	name := index.Name
+
+	if alternateNamer, canName := namer.(AlternateKeyNamer); name == "" && index.Alternate && canName {
+		name = alternateNamer.AlternateKeyName(entity.Table, columns)
+	}
+
 	if name == "" {
 		name = namer.IndexName(entity.Table, columns)
 	}

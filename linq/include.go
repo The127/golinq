@@ -144,6 +144,11 @@ func planInclude(mapping *Mapping, ownerType reflect.Type, fieldName string) (*i
 
 	_, toMany := collectionTarget(field.Type)
 
+	_, principalField, err := mapping.principalKey(ownerType, fieldName)
+	if err != nil {
+		return nil, fmt.Errorf("linq: %w", err)
+	}
+
 	load := &includeLoad{field: field, ownerType: ownerType, target: target, toMany: toMany, foreign: foreign}
 	if load.ownerKey = mapping.forType(ownerType).Key; load.ownerKey == "" {
 		return nil, fmt.Errorf("linq: %s has no key, so Include can't load %s", ownerType.Name(), fieldName)
@@ -151,6 +156,13 @@ func planInclude(mapping *Mapping, ownerType reflect.Type, fieldName string) (*i
 
 	if load.targetKey = mapping.forType(target).Key; load.targetKey == "" {
 		return nil, fmt.Errorf("linq: %s has no key, so Include can't load it for %s", target.Name(), ownerType.Name())
+	}
+
+	// The rows meet at the principal key, which is the key unless an alternate key was chosen.
+	if toMany {
+		load.ownerKey = principalField
+	} else {
+		load.targetKey = principalField
 	}
 
 	return load, nil

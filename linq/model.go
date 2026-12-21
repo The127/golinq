@@ -300,6 +300,63 @@ func (mapping *Mapping) foreignKey(ownerType reflect.Type, fieldName string) (st
 	return "", fmt.Errorf("%s needs a foreign key on %s and has none named %s. %s", label, target.Name(), strings.Join(candidates, " or "), hint)
 }
 
+// principalKey is the name of the field of the principal that the foreign key of a
+// navigation field points to, and the type of the principal. A tag or a
+// configuration decides. Without one it is the key. It has to be the key or an
+// alternate key of one field. A OneToMany can also take it from the ManyToOne on
+// the other side.
+func (mapping *Mapping) principalKey(ownerType reflect.Type, fieldName string) (principalType reflect.Type, principalField string, err error) {
+	target, err := mapping.navigationTarget(ownerType, fieldName)
+	if err != nil {
+		return nil, "", err
+	}
+
+	principalType = target
+	explicit := mapping.forType(ownerType).PrincipalKeys[fieldName]
+
+	if _, isMany := collectionTarget(mustField(ownerType, fieldName).Type); isMany {
+		principalType = ownerType
+
+		for index := range target.NumField() {
+			field := target.Field(index)
+			if pointed, isOne := referenceTarget(field.Type); isOne && pointed == ownerType && field.IsExported() && explicit == "" {
+				explicit = mapping.forType(target).PrincipalKeys[field.Name]
+			}
+		}
+	}
+
+	principal := mapping.forType(principalType)
+	if explicit == "" {
+		return principalType, principal.Key, nil
+	}
+
+	if explicit != principal.Key && !principal.isAlternateKey(explicit) {
+		return nil, "", fmt.Errorf("%s.%s points to %s.%s, which is not the key or an alternate key of %s. Declare it with HasAlternateKey or the tag `altkey:\"\"`", ownerType.Name(), fieldName, principalType.Name(), explicit, principalType.Name())
+	}
+
+	return principalType, explicit, nil
+}
+
+// principalColumn is the column that the foreign key of a navigation field points to.
+func (mapping *Mapping) principalColumn(ownerType reflect.Type, fieldName string) (string, error) {
+	principalType, principalField, err := mapping.principalKey(ownerType, fieldName)
+	if err != nil {
+		return "", err
+	}
+
+	principal := mapping.forType(principalType)
+	if principalField == "" {
+		return principal.keyColumn(principalType.Name())
+	}
+
+	column, found := principal.column(principalField)
+	if !found {
+		return "", fmt.Errorf("%s.%s points to %s.%s, which is not a mapped field", ownerType.Name(), fieldName, principalType.Name(), principalField)
+	}
+
+	return column, nil
+}
+
 // foreignKeyColumn is foreignKey as a column, and it checks that the field is mapped.
 func (mapping *Mapping) foreignKeyColumn(ownerType reflect.Type, fieldName string) (string, error) {
 	foreign, err := mapping.foreignKey(ownerType, fieldName)

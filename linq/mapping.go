@@ -26,6 +26,9 @@ type EntityMap struct {
 	// OneToMany it is a field of the other struct, and for a ManyToOne it is
 	// a field of this one. Without an entry, the convention finds it.
 	Relations map[string]string
+	// PrincipalKeys hold, for each navigation field, the name of the field of the principal
+	// that the foreign key points to. Without an entry, the foreign key points to the key.
+	PrincipalKeys map[string]string
 	// ForeignKeyNames hold, for each navigation field, the name of its foreign key constraint.
 	ForeignKeyNames map[string]string
 	// PrimaryKeyName is the name of the primary key constraint. Without one, the NamingStrategy chooses.
@@ -42,6 +45,8 @@ type EntityMap struct {
 	Indexes []IndexMap
 	// taggedKeys are the fields that the db tag marks as key.
 	taggedKeys []string
+	// taggedAlternateKeys are the fields that the altkey tag puts in an alternate key.
+	taggedAlternateKeys []taggedIndexField
 	// taggedIndexes are the fields that the index tag puts in an index.
 	taggedIndexes []taggedIndexField
 	// tagProblems are tags that couldn't be read. Validation reports them.
@@ -82,6 +87,9 @@ type IndexMap struct {
 	Name   string
 	Fields []string
 	Unique bool
+	// Alternate says that the index is an alternate key: a unique key that
+	// relationships can point to. See HasAlternateKey.
+	Alternate bool
 	// Method, Descending, Operators, Include, Filter and NullsNotDistinct are
 	// what only some databases can do. Descending and Operators have an entry
 	// for each of Fields, from the first. Operators leaves a field without
@@ -122,6 +130,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied.Indexes = slices.Clone(entity.Indexes)
 	copied.Checks = slices.Clone(entity.Checks)
 	copied.Relations = maps.Clone(entity.Relations)
+	copied.PrincipalKeys = maps.Clone(entity.PrincipalKeys)
 	copied.ForeignKeyNames = maps.Clone(entity.ForeignKeyNames)
 	copied.ForeignKeyErrors = maps.Clone(entity.ForeignKeyErrors)
 
@@ -129,6 +138,13 @@ func (entity *EntityMap) clone() *EntityMap {
 }
 
 // keyColumn is the column of the key. The name says what to do if there is none.
+// isAlternateKey tells whether a field alone is an alternate key.
+func (entity *EntityMap) isAlternateKey(fieldName string) bool {
+	return slices.ContainsFunc(entity.Indexes, func(index IndexMap) bool {
+		return index.Alternate && len(index.Fields) == 1 && index.Fields[0] == fieldName
+	})
+}
+
 func (entity *EntityMap) keyColumn(entityName string) (string, error) {
 	if entity.Key == "" {
 		return "", fmt.Errorf("%s has no key. Name a field ID, mark one with the tag `db:\",key\"`, or call HasKey in its configuration", entityName)
@@ -251,7 +267,7 @@ type tableNamer interface{ TableName() string }
 type keylessMarker interface{ Keyless() }
 
 func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
-	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}, ForeignKeyNames: map[string]string{}, ForeignKeyErrors: map[string]error{}}
+	entity := &EntityMap{Table: mapping.naming.TableName(entityType.Name()), Relations: map[string]string{}, PrincipalKeys: map[string]string{}, ForeignKeyNames: map[string]string{}, ForeignKeyErrors: map[string]error{}}
 
 	instance := reflect.New(entityType).Interface()
 	if namer, hasName := instance.(tableNamer); hasName {
@@ -270,6 +286,10 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 		}
 
 		if fieldIsNavigation(field.Type) {
+			if tagged, hasTag := field.Tag.Lookup("principal"); hasTag {
+				entity.PrincipalKeys[field.Name] = tagged
+			}
+
 			if tagged, hasTag := field.Tag.Lookup("fk"); hasTag {
 				entity.Relations[field.Name] = tagged
 			}
@@ -325,6 +345,10 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 			}
 		}
 
+		if name, hasTag := field.Tag.Lookup("altkey"); hasTag {
+			entity.taggedAlternateKeys = append(entity.taggedAlternateKeys, taggedIndexField{field: field.Name, name: name, unique: true})
+		}
+
 		mapped.SQLType = field.Tag.Get("coltype")
 		mapped.DefaultSQL = field.Tag.Get("default")
 
@@ -339,6 +363,11 @@ func (mapping *Mapping) defaultEntityMap(entityType reflect.Type) *EntityMap {
 
 	entity.Key = conventionalKey(entityType, entity.taggedKeys)
 	entity.Indexes = append(entity.Indexes, indexesOfTags(entity.taggedIndexes)...)
+
+	for _, key := range indexesOfTags(entity.taggedAlternateKeys) {
+		key.Alternate = true
+		entity.Indexes = append(entity.Indexes, key)
+	}
 
 	return entity
 }

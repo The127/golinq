@@ -204,8 +204,10 @@ func (builder *EntityBuilder[T]) Ignore(_ func(T) any) *EntityBuilder[T] {
 //	builder.HasIndex(func(a Author) any { return a.Name }).IsUnique()
 //	builder.HasIndex(func(s Stock) any { return stockKey{Warehouse: s.Warehouse, Sku: s.Sku} })
 func (builder *EntityBuilder[T]) HasIndex(_ func(T) any) *IndexBuilder[T] {
-	names := builder.fieldNames()
+	return builder.addIndex(builder.fieldNames())
+}
 
+func (builder *EntityBuilder[T]) addIndex(names []string) *IndexBuilder[T] {
 	index := &IndexBuilder[T]{builder: builder, position: -1}
 	if len(names) == 0 {
 		return index
@@ -219,6 +221,21 @@ func (builder *EntityBuilder[T]) HasIndex(_ func(T) any) *IndexBuilder[T] {
 
 	builder.entity.Indexes = append(builder.entity.Indexes, IndexMap{Fields: names})
 	index.position = len(builder.entity.Indexes) - 1
+
+	return index
+}
+
+// HasAlternateKey says that the field, or the fields of a struct literal, are
+// unique and that a relationship can point to them, like a key:
+//
+//	builder.HasAlternateKey(func(u User) any { return u.Email })
+//
+// Migrations create a unique key named ak_table_columns. A relationship uses it
+// with HasPrincipalKey or the tag principal:"Email". Like an index, the call
+// returns a builder, so WithError names the error of a duplicate value.
+func (builder *EntityBuilder[T]) HasAlternateKey(_ func(T) any) *IndexBuilder[T] {
+	index := builder.addIndex(builder.fieldNames())
+	index.change(func(mapped *IndexMap) { mapped.Unique, mapped.Alternate = true, true })
 
 	return index
 }
@@ -536,6 +553,17 @@ func (collection *CollectionBuilder[T, C]) HasForeignKey(_ func(C) any) *Collect
 	return collection
 }
 
+// HasPrincipalKey names the field of T that the foreign key points to. It has to
+// be the key or an alternate key of T. Without it, the foreign key points to the key.
+func (collection *CollectionBuilder[T, C]) HasPrincipalKey(_ func(T) any) *CollectionBuilder[T, C] {
+	principal := namedField(&collection.pendingLambdas, reflect.TypeFor[T](), &collection.builder.problems)
+	if principal != "" && collection.name != "" {
+		collection.builder.entity.PrincipalKeys[collection.name] = principal
+	}
+
+	return collection
+}
+
 // WithError makes SaveChanges return err when this foreign key is violated. The
 // error still matches ErrForeignKeyViolation, and errors.As finds the *DatabaseError.
 func (collection *CollectionBuilder[T, C]) WithError(err error) *CollectionBuilder[T, C] {
@@ -574,6 +602,17 @@ func (reference *ReferenceBuilder[T, R]) HasForeignKey(_ func(T) any) *Reference
 	foreign := namedField(&reference.pendingLambdas, reflect.TypeFor[T](), &reference.builder.problems)
 	if foreign != "" && reference.name != "" {
 		reference.builder.entity.Relations[reference.name] = foreign
+	}
+
+	return reference
+}
+
+// HasPrincipalKey names the field of R that the foreign key points to. It has to
+// be the key or an alternate key of R. Without it, the foreign key points to the key.
+func (reference *ReferenceBuilder[T, R]) HasPrincipalKey(_ func(R) any) *ReferenceBuilder[T, R] {
+	principal := namedField(&reference.pendingLambdas, reflect.TypeFor[R](), &reference.builder.problems)
+	if principal != "" && reference.name != "" {
+		reference.builder.entity.PrincipalKeys[reference.name] = principal
 	}
 
 	return reference
