@@ -129,18 +129,6 @@ func TestJoinToSQL(t *testing.T) {
 	}
 }
 
-func TestJoinRefusesWhatItCannotExpress(t *testing.T) {
-	db := fixtures[0].withoutConnection()
-
-	_, _, err := linq.Join(db.Source[User](), db.Source[Order]().Take(1), func(u User) int { return u.ID }, func(o Order) int { return o.UserID }).
-		Select(func(p userOrder) int { return p.Right.Total }).
-		ToSQL()
-
-	if err == nil || !strings.Contains(err.Error(), "inner query of a join can only have Where") {
-		t.Errorf("got %v", err)
-	}
-}
-
 func TestJoinedRowsCannotBeListedWithoutSelect(t *testing.T) {
 	db := fixtures[0].withoutConnection()
 

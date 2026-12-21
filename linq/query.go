@@ -119,13 +119,18 @@ type derivation struct {
 	inner      queryState
 	selectList func(*renderer) (string, error)
 	entity     *EntityMap
+	// wrapsEntity is set if the inner query reads the entity itself, so it applied the query filter already.
+	wrapsEntity bool
 }
 
 // joinSpec is one JOIN of a query, from Join or LeftJoin.
 type joinSpec struct {
 	innerType reflect.Type
-	// derived is set if the inner query went on after Select. Its statement is the joined table.
+	// derived is set if the inner query went on after Select, or has an order or paging.
+	// Its statement is the joined table.
 	derived *derivation
+	// ownTable is set if the derived table reads the entity itself, with its filter inside.
+	ownTable bool
 	// nullable is true for a LEFT JOIN, where the inner row can be absent.
 	nullable bool
 	// outerKey reads the rows before this join, innerKey reads the joined row.
