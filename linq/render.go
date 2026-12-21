@@ -883,13 +883,15 @@ func (r *renderer) subqueryOrderAndPaging(node Subquery) (string, error) {
 func (r *renderer) subqueryConditions(node Subquery, subquerySource source) ([]string, error) {
 	var conditions []string
 
-	filter, hasFilter, err := r.queryFilter(r.scope[node.Source].first)
-	if err != nil {
-		return nil, err
-	}
+	if !node.IgnoreFilters {
+		filter, hasFilter, err := r.queryFilter(r.scope[node.Source].first)
+		if err != nil {
+			return nil, err
+		}
 
-	if hasFilter {
-		conditions = append(conditions, filter)
+		if hasFilter {
+			conditions = append(conditions, filter)
+		}
 	}
 
 	if node.Via.Name != "" {

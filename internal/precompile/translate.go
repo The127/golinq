@@ -626,6 +626,10 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		parts = append(parts, fmt.Sprintf("Skip: %d", chain.skip))
 	}
 
+	if chain.ignoreFilters {
+		parts = append(parts, "IgnoreFilters: true")
+	}
+
 	return fmt.Sprintf("%s.Subquery{%s}", t.qualifier, strings.Join(parts, ", ")), nil
 }
 
@@ -674,6 +678,8 @@ type subqueryChain struct {
 	link       *navigation
 	orders     []orderStep
 	skip       int
+	// ignoreFilters is set by IgnoreQueryFilters.
+	ignoreFilters bool
 }
 
 // orderStep is one OrderBy or ThenBy of a subquery.
@@ -734,6 +740,8 @@ func (t *translator) continueSubquery(chain subqueryChain, call *ast.CallExpr, f
 		chain.predicates = append(chain.predicates, call.Args[0])
 	case "Select":
 		chain.projection = call.Args[0]
+	case "IgnoreQueryFilters":
+		chain.ignoreFilters = true
 	case "OrderBy", "OrderByDescending":
 		if chain.projection != nil || chain.skip > 0 {
 			return chain, t.errorf(call, "put %s before Select and Skip", function.Name())
