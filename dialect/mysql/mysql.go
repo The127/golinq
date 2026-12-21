@@ -48,6 +48,24 @@ func (Dialect) Paging(take, skip *int) string {
 	return clause
 }
 
+// LockClause writes FOR UPDATE or FOR SHARE, with NOWAIT or SKIP LOCKED. MySQL has them from version 8.0.1.
+func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
+	clause := " FOR UPDATE"
+	if mode == linq.LockForShare {
+		clause = " FOR SHARE"
+	}
+
+	switch wait {
+	case linq.LockNoWait:
+		clause += " NOWAIT"
+	case linq.LockSkipLocked:
+		clause += " SKIP LOCKED"
+	case linq.LockWaitForever:
+	}
+
+	return clause
+}
+
 // BinaryUUIDs makes linq send and read a UUID as the 16 bytes of a binary(16) column.
 func (Dialect) BinaryUUIDs() bool { return true }
 

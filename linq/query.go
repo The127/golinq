@@ -88,6 +88,8 @@ type queryState struct {
 	ignoreFilters bool
 	// raw is the statement that FromSql gave, and the query reads its rows.
 	raw *rawSQL
+	// lock is set by ForUpdate and ForShare.
+	lock *rowLock
 	// problem is something the query asked for that can't work. The statement reports it.
 	problem string
 	// derived is set when the query reads the result of another query, like
@@ -427,7 +429,7 @@ func (q Query[T]) CountRows(ctx context.Context) (int, error) { return q.over().
 
 func (state queryState) countRows(ctx context.Context) (int, error) {
 	counting := state
-	counting.orders, counting.skip, counting.take = nil, nil, nil
+	counting.orders, counting.skip, counting.take, counting.lock = nil, nil, nil, nil
 
 	statement, args, err := counting.sqlFor(func(*renderer) (string, error) { return "COUNT(*)", nil })
 	if err != nil {
@@ -446,7 +448,7 @@ func (q Query[T]) Exists(ctx context.Context) (bool, error) { return q.exists(ct
 
 func (state queryState) exists(ctx context.Context) (bool, error) {
 	probing := state
-	probing.orders, probing.skip = nil, nil
+	probing.orders, probing.skip, probing.lock = nil, nil, nil
 	one := 1
 	probing.take = &one
 
@@ -505,7 +507,7 @@ func aggregate[V any](ctx context.Context, state queryState, function string, se
 	var none V
 
 	aggregating := state
-	aggregating.orders, aggregating.skip, aggregating.take = nil, nil, nil
+	aggregating.orders, aggregating.skip, aggregating.take, aggregating.lock = nil, nil, nil, nil
 
 	statement, args, err := aggregating.sqlFor(func(r *renderer) (string, error) {
 		selected, err := r.renderBody(selector)
@@ -721,7 +723,12 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 		keyword = "SELECT DISTINCT "
 	}
 
-	statement := keyword + parts.columns + parts.from + parts.where + parts.groupBy + parts.having + parts.orderBy + r.dialect.Paging(state.take, state.skip)
+	locking, err := state.lockClause()
+	if err != nil {
+		return "", nil, err
+	}
+
+	statement := keyword + parts.columns + parts.from + parts.where + parts.groupBy + parts.having + parts.orderBy + r.dialect.Paging(state.take, state.skip) + locking
 
 	return statement, r.args, nil
 }
@@ -794,7 +801,7 @@ func (state queryState) renderParts(r *renderer, selectList func(*renderer) (str
 func scanAll[R any](ctx context.Context, db *DB, statement string, args []any, destinationsOf func(*R) []any) ([]R, error) {
 	rows, err := db.executor().QueryContext(ctx, statement, args...)
 	if err != nil {
-		return nil, err
+		return nil, db.translate(err, "")
 	}
 	defer rows.Close()
 
@@ -809,7 +816,7 @@ func scanAll[R any](ctx context.Context, db *DB, statement string, args []any, d
 		result = append(result, row)
 	}
 
-	return result, rows.Err()
+	return result, db.translate(rows.Err(), "")
 }
 
 // pointersTo returns the address of every element, as a slice of pointers.
