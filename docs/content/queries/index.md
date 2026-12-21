@@ -82,6 +82,7 @@ Note that this needs a `Select` of a struct with keyed fields, because the colum
 
 ## More
 
+- [Window functions](windows.md), like row numbers, ranks and running totals
 - [Reusing a condition](predicates.md) with `linq.Predicate`
 - [Joins](joins.md) of two or more queries
 - [Grouping](grouping.md) with `GroupBy`
