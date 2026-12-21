@@ -1,0 +1,94 @@
+// Package sqlite is the linq dialect for SQLite.
+//
+// It writes SQL for SQLite 3.35 or newer, which has RETURNING. It doesn't import
+// a driver. Use one that you like, like modernc.org/sqlite or mattn/go-sqlite3,
+// and turn foreign keys on, because SQLite checks them only if you ask:
+//
+//	conn, err := sql.Open("sqlite", "file:app.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+package sqlite
+
+import (
+	"fmt"
+	"golinq/linq"
+	"strconv"
+	"strings"
+)
+
+// Dialect writes the SQL of SQLite.
+type Dialect struct{}
+
+var (
+	_ linq.Dialect     = Dialect{}
+	_ linq.JSONDialect = Dialect{}
+)
+
+// QuoteIdentifier wraps name in double quotes and doubles the quotes inside it.
+func (Dialect) QuoteIdentifier(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+// Placeholder is a question mark, whatever the position of the argument.
+func (Dialect) Placeholder(int) string { return "?" }
+
+// IntegerDivide is "/", which drops the fraction of two integers in SQLite.
+func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " / " + right + ")" }
+
+// Concat uses "||".
+func (Dialect) Concat(left, right string) string { return "(" + left + " || " + right + ")" }
+
+// Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
+func (Dialect) Paging(take, skip *int) string {
+	if take == nil && skip == nil {
+		return ""
+	}
+
+	limit := "-1"
+	if take != nil {
+		limit = strconv.Itoa(*take)
+	}
+
+	clause := " LIMIT " + limit
+	if skip != nil {
+		clause += " OFFSET " + strconv.Itoa(*skip)
+	}
+
+	return clause
+}
+
+// Returning is the clause that makes an INSERT return the columns.
+func (dialect Dialect) Returning(columns ...string) string {
+	quoted := make([]string, len(columns))
+	for index, column := range columns {
+		quoted[index] = dialect.QuoteIdentifier(column)
+	}
+
+	return " RETURNING " + strings.Join(quoted, ", ")
+}
+
+// JSONValue reads inside a JSON column with json_extract. The path is sent as one text, like $.Sizes."font"[0].
+func (Dialect) JSONValue(column string, path []linq.JSONPathElement, leaf linq.JSONLeaf, bind func(value any) string) string {
+	var jsonPath strings.Builder
+
+	jsonPath.WriteString("$")
+
+	for _, element := range path {
+		switch {
+		case element.IsIndex:
+			fmt.Fprintf(&jsonPath, "[%d]", element.Index)
+		default:
+			jsonPath.WriteString("." + strconv.Quote(element.Key))
+		}
+	}
+
+	extracted := "json_extract(" + column + ", " + bind(jsonPath.String()) + ")"
+
+	switch leaf {
+	case linq.JSONLeafInteger:
+		return "CAST(" + extracted + " AS INTEGER)"
+	case linq.JSONLeafFloat:
+		return "CAST(" + extracted + " AS REAL)"
+	case linq.JSONLeafBool, linq.JSONLeafString, linq.JSONLeafOther:
+	}
+
+	return extracted
+}

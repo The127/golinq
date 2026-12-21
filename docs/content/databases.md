@@ -1,6 +1,6 @@
 # Databases
 
-golinq supports PostgreSQL and MySQL. You pick one when you open the database:
+golinq supports PostgreSQL, MySQL and SQLite. You pick one when you open the database:
 
 ```go
 import (
@@ -21,6 +21,7 @@ db := linq.Open(conn, postgres.Dialect{})
 |---|---|---|
 | PostgreSQL | `pgx`, `lib/pq` | `sql.Open("pgx", url)` after importing `github.com/jackc/pgx/v5/stdlib`, or `sql.Open("postgres", url)` for `lib/pq` |
 | MySQL | `go-sql-driver/mysql` | `sql.Open("mysql", dsn)` |
+| SQLite | any, the errors are read from the message | `sql.Open("sqlite", path)` after importing `modernc.org/sqlite` |
 
 If you use the native pool of `pgx`, `pgxpool`, keep it. Wrap it in a `*sql.DB` with `stdlib.OpenDBFromPool`. Both then share the connections:
 
@@ -34,6 +35,35 @@ db := linq.Open(stdlib.OpenDBFromPool(pool), postgres.Dialect{})
 ```
 
 Your own queries can go on using `pool` directly. Note that a query through `pool` is not part of a golinq transaction. To run your own SQL in one, use [`tx.ExecuteSQL`](queries/bulk.md).
+
+## SQLite
+
+SQLite needs no server, so it suits tests that run fast and without Docker. Open an in-memory or a file database with any driver. This one needs no cgo:
+
+```go
+import (
+	"database/sql"
+
+	_ "modernc.org/sqlite"
+
+	"golinq/dialect/sqlite"
+	"golinq/linq"
+)
+
+conn, err := sql.Open("sqlite", "file:test.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+db := linq.Open(conn, sqlite.Dialect{})
+```
+
+Turn foreign keys on as shown, because SQLite checks them only if you ask. For `:memory:`, call `conn.SetMaxOpenConns(1)`, because every connection gets its own empty database.
+
+SQLite does less than the other two. Note these limits:
+
+- It needs version 3.35 or newer, for `RETURNING`.
+- A migration can't change a column's type, and can't drop a foreign key or a check. It says so in an error. Making a text longer is fine, because SQLite doesn't keep the length. Foreign keys and checks that a migration adds with a new table go inside its `CREATE TABLE`. Adding one to a table that exists is an error.
+- `linq.JSONContains` and the functions of `linqpq` are not available. Reading a value inside a JSON column works.
+- `WithIsolation` and `ReadOnly` have no effect on the database.
+- A unique violation names the columns and not the constraint. golinq finds the constraint of your model by its columns, so an error you chose with `WithError` still comes back. A foreign key violation doesn't say which key failed, so `WithError` on a reference has no effect.
+- A UUID is stored as text, and the types `bool`, `time.Time` and JSON as the types SQLite has for them.
 
 ## What differs
 

@@ -5,6 +5,19 @@ import (
 	"database/sql"
 )
 
+// ConstraintInliner is a Dialect that can't add a foreign key or a check to a
+// table that exists, like SQLite. Statements writes the constraints of a table that the
+// same migration creates inside its CREATE TABLE, and returns an error for any other.
+type ConstraintInliner interface {
+	InlineConstraints() bool
+}
+
+// OperationChecker is a Dialect that can't do some steps. Statements asks it
+// before it writes a step, so the error says what the database can't do.
+type OperationChecker interface {
+	CheckOperation(operation Operation) error
+}
+
 // Dialect holds everything that differs between databases. The dialect
 // packages of golinq, like dialect/postgres, implement it next to linq.Dialect.
 type Dialect interface {

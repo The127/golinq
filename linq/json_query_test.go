@@ -104,6 +104,8 @@ func TestSelectAndOrderByReadInsideAJSONField(t *testing.T) {
 
 func TestJSONContainsFindsTheRowsThatHoldTheDocument(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnSQLite(t, "it has no JSON containment")
+
 		withProfiles(t, db)
 
 		withTag := namesOf(t, db.Source[profile]().Where(func(p profile) bool { return linq.JSONContains(p.Tags, []string{"b"}) }))
@@ -117,6 +119,8 @@ func TestJSONContainsFindsTheRowsThatHoldTheDocument(t *testing.T) {
 
 func TestPostgresCanAskForAKeyAndAPath(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnSQLite(t, "these are PostgreSQL functions")
+
 		if strings.Contains(t.Name(), "mysql") {
 			t.Skip("these are PostgreSQL functions")
 		}
@@ -135,6 +139,8 @@ func TestPostgresCanAskForAKeyAndAPath(t *testing.T) {
 
 func TestAGINIndexOfAJSONColumnIsCreated(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, _ *linq.DB, conn *sql.DB) {
+		skipOnSQLite(t, "GIN indexes are PostgreSQL only")
+
 		if strings.Contains(t.Name(), "mysql") {
 			t.Skip("GIN indexes are PostgreSQL only")
 		}

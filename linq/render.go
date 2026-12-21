@@ -1237,9 +1237,9 @@ func (r *renderer) jsonPathElement(step JSONStep) (JSONPathElement, error) {
 
 // renderJSONContains writes linq.JSONContains. The candidate is encoded as JSON.
 func (r *renderer) renderJSONContains(node Call) (string, error) {
-	dialect, err := r.jsonDialect()
-	if err != nil {
-		return "", err
+	dialect, canContain := r.dialect.(JSONContainsDialect)
+	if !canContain {
+		return "", errors.New("linq: this dialect can't test whether a JSON column contains a document")
 	}
 
 	column, err := r.render(node.Args[0])

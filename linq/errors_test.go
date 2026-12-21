@@ -118,6 +118,8 @@ func TestSaveChangesReturnsTheErrorOfAPrimaryKey(t *testing.T) {
 
 func TestSaveChangesReturnsTheErrorOfAForeignKey(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnSQLite(t, "it doesn't say which foreign key failed")
+
 		// arrange
 		db = openWithSeatErrors(t, db)
 
@@ -149,6 +151,8 @@ func TestSaveChangesReturnsTheErrorOfANotNullColumn(t *testing.T) {
 
 func TestWithoutAChosenErrorTheDatabaseErrorIsReturned(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnSQLite(t, "it names the columns of a unique index, and the model of this test doesn't know the index")
+
 		// arrange
 		withRoom(t, conn)
 

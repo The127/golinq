@@ -7,10 +7,12 @@ import (
 	"database/sql"
 	"net/url"
 	"os"
+	"path/filepath"
 	"testing"
 
 	gomysql "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the pgx driver
+	_ "modernc.org/sqlite"             // registers the sqlite driver
 )
 
 // Database is a connection string and the driver that reads it.
@@ -21,7 +23,7 @@ type Database struct {
 }
 
 // Providers are the databases that the tests run against.
-var Providers = []string{"postgres", "mysql"}
+var Providers = []string{"postgres", "mysql", "sqlite"}
 
 // Isolated makes an empty schema (Postgres) or database (MySQL) of the given
 // name on the server that GOLINQ_PG or GOLINQ_MYSQL names, and returns how to
@@ -48,6 +50,12 @@ func Isolated(t *testing.T, provider, name string) Database {
 		address.RawQuery = query.Encode()
 
 		return Database{provider, "pgx", address.String()}
+	case "sqlite":
+		// A file in the directory of the test, in WAL mode, so a reader doesn't wait for a writer
+		// like it would in memory. It needs no server, so these tests always run.
+		path := filepath.Join(t.TempDir(), name+".db")
+
+		return Database{provider, "sqlite", "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"}
 	case "mysql":
 		original := os.Getenv("GOLINQ_MYSQL")
 		if original == "" {

@@ -9,6 +9,7 @@ import (
 
 	"golinq/dialect/mysql"
 	"golinq/dialect/postgres"
+	"golinq/dialect/sqlite"
 	"golinq/example/shop"
 	_ "golinq/example/shop/migrations"
 	"golinq/internal/dbtest"
@@ -18,7 +19,7 @@ import (
 // A program can bring its own database up to date. Importing the package of
 // the migrations registers them, and Migrate applies the ones that are missing.
 func TestMigrateAppliesTheRegisteredMigrations(t *testing.T) {
-	dialects := map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}}
+	dialects := map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}, "sqlite": sqlite.Dialect{}}
 	for _, provider := range dbtest.Providers {
 		t.Run(provider, func(t *testing.T) {
 			database := dbtest.Isolated(t, provider, "golinq_app")
