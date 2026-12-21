@@ -160,6 +160,40 @@ On MySQL, an update that writes the values that the row has matches no row, and 
 
 If the database refuses a row, `SaveChanges` rolls back and returns an error that you can test with `errors.Is`, like `linq.ErrUniqueViolation`. You can also give a constraint an error of your own. See [database errors](errors.md).
 
+## Transactions
+
+Each `SaveChanges` runs in its own transaction. To make several saves, queries and [bulk operations](queries/bulk.md) one unit, use `db.Transaction`:
+
+```go
+err := db.Transaction(ctx, func(ctx context.Context, tx *linq.DB) error {
+	session := tx.NewSession()
+
+	order := &Order{Total: 10}
+	if err := session.Add(order); err != nil {
+		return err
+	}
+
+	if err := session.SaveChanges(ctx); err != nil {
+		return err
+	}
+
+	// This sees the order, because it runs in the same transaction.
+	stock, err := tx.Source[Stock]().Where(func(s Stock) bool { return s.Sku == "a" }).First(ctx)
+	...
+	return session.SaveChanges(ctx)
+})
+```
+
+If the function returns `nil`, the transaction commits. If it returns an error or panics, the transaction rolls back and `Transaction` returns the error. Use the `tx` that the function gets for everything inside, not the `db` outside, which runs in its own connection and doesn't see the changes.
+
+Note these details:
+
+- A `SaveChanges` in a transaction runs in a savepoint. If it fails, its writes are undone and the transaction stays usable, so you can handle the error and go on.
+- Calling `tx.Transaction` inside a transaction starts a nested one, which is a savepoint too.
+- [Interceptors](interceptors.md) that run after a commit wait for the commit of the whole transaction.
+- A session that saved in a transaction that rolled back still thinks its rows are saved. Make a new session after a rollback.
+- Don't use `tx` from more than one goroutine, or after the function returns.
+
 ## Code on every save
 
 To run code before, inside or after every `SaveChanges`, like setting `UpdatedAt` or writing an audit row, add an [interceptor](interceptors.md).

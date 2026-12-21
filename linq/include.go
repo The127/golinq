@@ -381,7 +381,7 @@ func (db *DB) readRelated(ctx context.Context, load *includeLoad, fieldName stri
 }
 
 func (db *DB) scanEntities(ctx context.Context, entity *EntityMap, entityType reflect.Type, statement string, args []any, track tracker, result *reflect.Value) error {
-	rows, err := db.conn.QueryContext(ctx, statement, args...)
+	rows, err := db.executor().QueryContext(ctx, statement, args...)
 	if err != nil {
 		return err
 	}

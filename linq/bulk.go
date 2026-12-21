@@ -41,7 +41,7 @@ func (s *Session) FromSQL[T any](statement string, args ...any) Set[T] {
 // how many rows it changed. Write the placeholders of your database. A Session
 // doesn't know about the change.
 func (db *DB) ExecuteSQL(ctx context.Context, statement string, args ...any) (int64, error) {
-	result, err := db.conn.ExecContext(ctx, statement, argumentsFor(db.dialect, args)...)
+	result, err := db.executor().ExecContext(ctx, statement, argumentsFor(db.dialect, args)...)
 	if err != nil {
 		return 0, db.translate(err, "")
 	}
@@ -90,7 +90,7 @@ func (q Query[T]) executeBulk(ctx context.Context, set *bound) (int64, error) {
 		return 0, err
 	}
 
-	result, err := q.db.conn.ExecContext(ctx, statement, args...)
+	result, err := q.db.executor().ExecContext(ctx, statement, args...)
 	if err != nil {
 		return 0, q.db.translate(err, q.db.mapping.forType(q.entityType).Table)
 	}

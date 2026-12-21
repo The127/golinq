@@ -23,6 +23,30 @@ type DB struct {
 	interceptors interceptors
 	// triggers run the triggers of Triggers, as an interceptor.
 	triggers triggerRegistry
+	// scope is the transaction that the DB of a Transaction runs in. A DB
+	// that Open returned has none.
+	scope *transaction
+	// parent is the DB that Transaction was called on. The DB of a transaction
+	// has the interceptors and triggers of it.
+	parent *DB
+}
+
+// executor is what runs the statements of queries: the transaction, if there is one.
+func (db *DB) executor() Executor {
+	if db.scope != nil {
+		return db.scope.tx
+	}
+
+	return db.conn
+}
+
+// root is the DB that Open returned, which holds the interceptors and the triggers.
+func (db *DB) root() *DB {
+	if db.parent != nil {
+		return db.parent
+	}
+
+	return db
 }
 
 // Open returns a DB that runs its queries on conn and writes them for dialect.
@@ -326,7 +350,7 @@ func (state queryState) countRows(ctx context.Context) (int, error) {
 
 	var count int
 
-	err = state.db.conn.QueryRowContext(ctx, statement, args...).Scan(&count)
+	err = state.db.executor().QueryRowContext(ctx, statement, args...).Scan(&count)
 
 	return count, err
 }
@@ -345,7 +369,7 @@ func (state queryState) exists(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	rows, err := state.db.conn.QueryContext(ctx, statement, args...)
+	rows, err := state.db.executor().QueryContext(ctx, statement, args...)
 	if err != nil {
 		return false, err
 	}
@@ -407,7 +431,7 @@ func aggregate[V any](ctx context.Context, state queryState, function string, se
 
 	// The aggregate of no rows is NULL.
 	var result sql.Null[V]
-	if err := state.db.conn.QueryRowContext(ctx, statement, args...).Scan(&result); err != nil {
+	if err := state.db.executor().QueryRowContext(ctx, statement, args...).Scan(&result); err != nil {
 		return none, err
 	}
 
@@ -623,7 +647,7 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 }
 
 func scanAll[R any](ctx context.Context, db *DB, statement string, args []any, destinationsOf func(*R) []any) ([]R, error) {
-	rows, err := db.conn.QueryContext(ctx, statement, args...)
+	rows, err := db.executor().QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}

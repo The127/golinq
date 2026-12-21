@@ -133,6 +133,7 @@ type interceptors struct {
 // SavingInterceptor, SavedInterceptor and CommittedInterceptor. They run in the
 // order that they were added, in every Session of the DB.
 func (db *DB) Intercept(interceptor any) error {
+	db = db.root()
 	db.interceptors.mu.Lock()
 	defer db.interceptors.mu.Unlock()
 
@@ -185,6 +186,7 @@ func (hook committedFunc) Committed(ctx context.Context, save *SaveContext) { ho
 
 // interceptorsSnapshot copies the lists, so a SaveChanges isn't changed by an Intercept that runs at the same time.
 func (db *DB) interceptorsSnapshot() *interceptors {
+	db = db.root()
 	db.interceptors.mu.Lock()
 	defer db.interceptors.mu.Unlock()
 
