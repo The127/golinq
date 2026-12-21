@@ -7,7 +7,7 @@ default:
 # Run the tests with the race detector, and write their coverage to coverage/unit.out. The tests of the example need the precompiled queries, so golinq runs them.
 test:
     mkdir -p coverage
-    go run ./cmd/golinq test -race -count=1 -coverpkg=golinq/... -coverprofile=coverage/unit.out ./...
+    go run ./cmd/golinq test -race -count=1 -coverpkg=github.com/The127/golinq/... -coverprofile=coverage/unit.out ./...
 
 # Mutation-test the Go code committed since the branch split off from base, in a clean worktree, as .gremlins.yaml says. Gremlins runs go test itself, so it gets the precompiled sources through GOFLAGS.
 mutate $base="origin/main":

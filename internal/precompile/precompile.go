@@ -20,7 +20,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const linqPackagePath = "golinq/linq"
+const linqPackagePath = "github.com/The127/golinq/linq"
 
 // generatedImport is the name the rewritten files give package linq. A file
 // that calls q.Where may not import linq itself, and a name of our own can't

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"golinq/internal/precompile"
 	"io"
 	"os"
 	"os/exec"
@@ -14,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/The127/golinq/internal/precompile"
 
 	"github.com/urfave/cli/v3"
 	"golang.org/x/tools/go/packages"
@@ -113,7 +114,7 @@ import (
 {{end}}{{range .Blank}}
 	_ {{printf "%q" .}}
 {{end}}
-	"golinq/migrate/runner"
+	"github.com/The127/golinq/migrate/runner"
 )
 
 func main() {

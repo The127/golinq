@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func TestSetCountsAndAggregatesLikeAQuery(t *testing.T) {

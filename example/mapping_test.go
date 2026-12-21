@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func applyLibraryConfigurations(t *testing.T, db *linq.DB) {

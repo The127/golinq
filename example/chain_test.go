@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 // OrderSummary is a projection of Order with a computed column.

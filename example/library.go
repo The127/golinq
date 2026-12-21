@@ -1,6 +1,6 @@
 package example
 
-import "golinq/linq"
+import "github.com/The127/golinq/linq"
 
 // Author and Book are mapped with annotations. The key of Author is not
 // called ID, and the foreign key is not named after Author.

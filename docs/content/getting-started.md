@@ -4,11 +4,13 @@ This page takes you from nothing to a query that runs against PostgreSQL. It nee
 
 ## Install the command
 
-First, install `golinq` from a checkout of the repository:
+First, install `golinq`:
 
 ```sh
-go install ./cmd/golinq
+go install github.com/The127/golinq/cmd/golinq@latest
 ```
+
+Then add the library to your module with `go get github.com/The127/golinq`.
 
 Then check that `golinq` is on your `PATH`. It takes the same commands as `go`: `build`, `test`, `run` and `vet`.
 
@@ -41,8 +43,8 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"golinq/dialect/postgres"
-	"golinq/linq"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/linq"
 )
 
 type User struct {

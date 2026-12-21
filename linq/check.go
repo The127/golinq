@@ -2,8 +2,9 @@ package linq
 
 import (
 	"fmt"
-	"golinq/migrate"
 	"strings"
+
+	"github.com/The127/golinq/migrate"
 )
 
 // checkDialect writes the SQL of a CHECK so that every database can read it: a

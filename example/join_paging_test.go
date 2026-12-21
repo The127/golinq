@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func TestJoinTakesTheFirstRowsOfTheInnerQueryAlone(t *testing.T) {

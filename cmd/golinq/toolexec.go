@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"golinq/internal/precompile"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/The127/golinq/internal/precompile"
 
 	"github.com/urfave/cli/v3"
 )

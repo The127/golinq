@@ -31,7 +31,7 @@ PostgreSQL also has `linqpq.ILike`, see below. It is the operator `ILIKE`, which
 Some functions exist in one database only. They live in a package of their own, so a program for another database never sees them. Import the package of your database, and use its functions in a lambda like any other:
 
 ```go
-import "golinq/linqpq"
+import "github.com/The127/golinq/linqpq"
 
 users, err := db.Source[User]().
 	Where(func(u User) bool { return linqpq.ILike(u.Name, "a%") }).

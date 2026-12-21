@@ -20,7 +20,7 @@ Read the [documentation](https://the127.github.io/golinq/).
 You need Go 1.27 or newer. Install the `golinq` command and use it in place of `go` for `build`, `test`, `run` and `vet`:
 
 ```sh
-go install ./cmd/golinq
+go install github.com/The127/golinq/cmd/golinq@latest
 golinq test ./...
 ```
 

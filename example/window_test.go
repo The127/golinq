@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 // The orders of the test data are 1 (user 1, total 50), 2 (user 1, total 70) and 3 (user 3, total 10).

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func TestNavigationToSQL(t *testing.T) {

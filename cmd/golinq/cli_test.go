@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/internal/dbtest"
+	"github.com/The127/golinq/internal/dbtest"
 )
 
 // runCommand runs golinq in process and returns what it printed.
@@ -86,7 +86,7 @@ func TestMigrationsAddWritesTheSnapshotOfTheModel(t *testing.T) {
 	}
 	directory := t.TempDir()
 
-	code, stdout, stderr := runCommand(t, "migrations", "add", "all", "--dir", directory, "--model", "golinq/example/shop")
+	code, stdout, stderr := runCommand(t, "migrations", "add", "all", "--dir", directory, "--model", "github.com/The127/golinq/example/shop")
 
 	if code != 0 {
 		t.Fatalf("exit code %d: %s%s", code, stdout, stderr)

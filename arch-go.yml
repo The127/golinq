@@ -3,57 +3,57 @@ threshold:
   compliance: 100
   coverage: 100
 dependenciesRules:
-  - package: '^golinq/migrate$'
+  - package: '^github.com/The127/golinq/migrate$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/migrate$'
+        - '^github.com/The127/golinq/migrate$'
 
-  - package: '^golinq/linq$'
+  - package: '^github.com/The127/golinq/linq$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/linq$'
-        - '^golinq/migrate$'
+        - '^github.com/The127/golinq/linq$'
+        - '^github.com/The127/golinq/migrate$'
 
-  - package: '^golinq/dialect.**'
+  - package: '^github.com/The127/golinq/dialect.**'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/dialect.**'
-        - '^golinq/linq$'
-        - '^golinq/migrate$'
+        - '^github.com/The127/golinq/dialect.**'
+        - '^github.com/The127/golinq/linq$'
+        - '^github.com/The127/golinq/migrate$'
 
-  - package: '^golinq/linqpq$'
+  - package: '^github.com/The127/golinq/linqpq$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/linqpq$'
+        - '^github.com/The127/golinq/linqpq$'
 
-  - package: '^golinq/migrate/runner$'
+  - package: '^github.com/The127/golinq/migrate/runner$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/migrate/runner$'
-        - '^golinq/migrate$'
-        - '^golinq/linq$'
-        - '^golinq/dialect.**'
+        - '^github.com/The127/golinq/migrate/runner$'
+        - '^github.com/The127/golinq/migrate$'
+        - '^github.com/The127/golinq/linq$'
+        - '^github.com/The127/golinq/dialect.**'
 
-  - package: '^golinq/internal/precompile$'
+  - package: '^github.com/The127/golinq/internal/precompile$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/internal/precompile$'
+        - '^github.com/The127/golinq/internal/precompile$'
 
-  - package: '^golinq/internal/dbtest$'
+  - package: '^github.com/The127/golinq/internal/dbtest$'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/internal/dbtest$'
+        - '^github.com/The127/golinq/internal/dbtest$'
 
-  - package: '^golinq/cmd.**'
+  - package: '^github.com/The127/golinq/cmd.**'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/cmd.**'
-        - '^golinq/internal/precompile$'
-        - '^golinq/migrate$'
+        - '^github.com/The127/golinq/cmd.**'
+        - '^github.com/The127/golinq/internal/precompile$'
+        - '^github.com/The127/golinq/migrate$'
 
-  - package: '^golinq/example.**'
+  - package: '^github.com/The127/golinq/example.**'
     shouldOnlyDependsOn:
       internal:
-        - '^golinq/example.**'
-        - '^golinq/linq$'
-        - '^golinq/migrate$'
+        - '^github.com/The127/golinq/example.**'
+        - '^github.com/The127/golinq/linq$'
+        - '^github.com/The127/golinq/migrate$'

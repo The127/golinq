@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
-	"golinq/migrate"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/migrate"
 )
 
 // region is found by its Code, which no other region has. The stores point to the Code, not to the ID.

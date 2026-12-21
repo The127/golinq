@@ -1,8 +1,9 @@
 package example
 
 import (
-	"golinq/linq"
 	"time"
+
+	"github.com/The127/golinq/linq"
 )
 
 // User maps by default to the table "users" with the columns id, name, age,

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 func countTags(t *testing.T, conn *sql.DB) int {

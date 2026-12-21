@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"golinq/linq"
+	"github.com/The127/golinq/linq"
 )
 
 // SpenderRow is what the joins of a query after Select pick.

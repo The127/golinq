@@ -9,13 +9,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"golinq/dialect/mysql"
-	"golinq/dialect/postgres"
-	"golinq/dialect/sqlite"
-	"golinq/linq"
-	"golinq/migrate"
 	"io"
 	"os"
+
+	"github.com/The127/golinq/dialect/mysql"
+	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/dialect/sqlite"
+	"github.com/The127/golinq/linq"
+	"github.com/The127/golinq/migrate"
 )
 
 // Main runs one command and returns the exit code of the program. The

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"golinq/internal/precompile"
 	"os"
 	"path/filepath"
+
+	"github.com/The127/golinq/internal/precompile"
 
 	"github.com/urfave/cli/v3"
 )

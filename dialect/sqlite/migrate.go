@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"golinq/migrate"
 	"slices"
 	"strings"
+
+	"github.com/The127/golinq/migrate"
 )
 
 var (
