@@ -586,73 +586,48 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 		}
 	}
 
-	r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
+	setup := func() (*renderer, error) {
+		r := newRenderer(state.db.dialect, state.db.mapping, mainEntity)
 
-	r.args, r.derived, r.functions, r.ignoreFilters, r.raw = previous, state.derived, state.db.functions, state.ignoreFilters, state.raw
-	for _, join := range state.joins {
-		if join.problem != "" {
-			return "", nil, errors.New("linq: " + join.problem)
+		r.args, r.derived, r.functions, r.ignoreFilters, r.raw = previous, state.derived, state.db.functions, state.ignoreFilters, state.raw
+		for _, join := range state.joins {
+			if join.problem != "" {
+				return nil, errors.New("linq: " + join.problem)
+			}
+
+			joined := join.derived.entityOr(func() *EntityMap { return state.db.mapping.forType(join.innerType) })
+			r.rows = append(r.rows, source{alias: r.newAlias(), entity: joined})
+			r.joins = append(r.joins, join)
+			r.topLevel[len(r.rows)-1] = true
 		}
 
-		joined := join.derived.entityOr(func() *EntityMap { return state.db.mapping.forType(join.innerType) })
-		r.rows = append(r.rows, source{alias: r.newAlias(), entity: joined})
-		r.joins = append(r.joins, join)
-		r.topLevel[len(r.rows)-1] = true
+		return r, nil
 	}
 
-	// The pieces are rendered in the order of the SQL text, because arguments
-	// are numbered in that order.
 	if state.problem != "" {
 		return "", nil, errors.New("linq: " + state.problem)
 	}
 
-	r.groupKey = state.groupKey
-	columns := r.allColumns()
+	r, err := setup()
+	if err != nil {
+		return "", nil, err
+	}
 
-	switch {
-	case selectList != nil:
-		var err error
-
-		r.windowsAllowed = true
-		columns, err = selectList(r)
-		r.windowsAllowed = false
-
+	// The filter of a referenced entity goes into the ON clause of its join, which comes
+	// before the WHERE. The arguments of a filter have to be numbered there, so the
+	// references are found with a first run, and the second run knows them in advance.
+	if state.db.mapping.hasQueryFilters() {
+		probe, err := setup()
 		if err != nil {
 			return "", nil, err
 		}
-	case state.projection != nil:
-		var err error
 
-		r.windowsAllowed = true
-		columns, err = state.projectionList(r, false)
-		r.windowsAllowed = false
-
-		if err != nil {
-			return "", nil, err
-		}
+		probe.collecting = true
+		_, _ = state.renderParts(probe, selectList)
+		r.replayReferences(probe)
 	}
 
-	from, err := r.fromClause()
-	if err != nil {
-		return "", nil, err
-	}
-
-	where, err := r.whereClause(state.wheres)
-	if err != nil {
-		return "", nil, err
-	}
-
-	groupBy, err := r.groupByClause(state.groupKey)
-	if err != nil {
-		return "", nil, err
-	}
-
-	having, err := r.havingClause(state.havings)
-	if err != nil {
-		return "", nil, err
-	}
-
-	orderBy, err := r.orderByClause(state.orders)
+	parts, err := state.renderParts(r, selectList)
 	if err != nil {
 		return "", nil, err
 	}
@@ -662,9 +637,74 @@ func (state queryState) build(previous []any, selectList func(*renderer) (string
 		keyword = "SELECT DISTINCT "
 	}
 
-	statement := keyword + columns + from + r.referenceJoins + where + groupBy + having + orderBy + r.dialect.Paging(state.take, state.skip)
+	statement := keyword + parts.columns + parts.from + parts.where + parts.groupBy + parts.having + parts.orderBy + r.dialect.Paging(state.take, state.skip)
 
 	return statement, r.args, nil
+}
+
+// statementParts are the pieces of a SELECT, each one written by the renderer.
+type statementParts struct {
+	columns, from, where, groupBy, having, orderBy string
+}
+
+// renderParts writes the pieces in the order of the SQL text, because arguments
+// are numbered in that order.
+func (state queryState) renderParts(r *renderer, selectList func(*renderer) (string, error)) (statementParts, error) {
+	var parts statementParts
+
+	r.groupKey = state.groupKey
+	parts.columns = r.allColumns()
+
+	switch {
+	case selectList != nil:
+		var err error
+
+		r.windowsAllowed = true
+		parts.columns, err = selectList(r)
+		r.windowsAllowed = false
+
+		if err != nil {
+			return parts, err
+		}
+	case state.projection != nil:
+		var err error
+
+		r.windowsAllowed = true
+		parts.columns, err = state.projectionList(r, false)
+		r.windowsAllowed = false
+
+		if err != nil {
+			return parts, err
+		}
+	}
+
+	var err error
+
+	if parts.from, err = r.fromClause(); err != nil {
+		return parts, err
+	}
+
+	if parts.where, err = r.whereClause(state.wheres); err != nil {
+		return parts, err
+	}
+
+	if parts.groupBy, err = r.groupByClause(state.groupKey); err != nil {
+		return parts, err
+	}
+
+	if parts.having, err = r.havingClause(state.havings); err != nil {
+		return parts, err
+	}
+
+	if parts.orderBy, err = r.orderByClause(state.orders); err != nil {
+		return parts, err
+	}
+
+	// A reference that the first run didn't find is joined here. Without a filter this is always right.
+	late, err := r.referenceClauses()
+	parts.from += late
+
+	return parts, err
 }
 
 func scanAll[R any](ctx context.Context, db *DB, statement string, args []any, destinationsOf func(*R) []any) ([]R, error) {

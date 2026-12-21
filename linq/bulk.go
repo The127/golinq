@@ -129,7 +129,7 @@ func (state queryState) bulkStatement(set *bound) (string, []any, error) {
 		return "", nil, err
 	}
 
-	if r.referenceJoins != "" {
+	if len(r.referenceList) > 0 {
 		return "", nil, errors.New("linq: ExecuteDelete and ExecuteUpdate can't follow a ManyToOne field in a condition. Use a subquery, like db.Source[User]().Where(...).Any()")
 	}
 

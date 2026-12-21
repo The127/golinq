@@ -75,6 +75,23 @@ func filteredDB(t *testing.T, db *linq.DB, conn *sql.DB) *linq.DB {
 	return db
 }
 
+// chapter points to a journal, which has a query filter.
+type chapter struct {
+	ID        int
+	Title     string
+	JournalID int
+	Journal   linq.ManyToOne[journal]
+}
+
+// withChapters has the chapters x1 of the journal a, x2 of the deleted journal b and x3 of the journal c of tenant 2.
+func withChapters(t *testing.T, conn *sql.DB) {
+	t.Helper()
+
+	if _, err := conn.Exec(`INSERT INTO chapters (title, journal_id) VALUES ('x1', 1), ('x2', 2), ('x3', 3)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func journalNames(t *testing.T, query linq.Query[journal]) []string {
 	t.Helper()
 
@@ -191,4 +208,67 @@ func TestAQueryFilterIsPartOfTheStatement(t *testing.T) {
 	if err != nil || ignoringError != nil || !strings.Contains(statement, "NOT") || strings.Contains(ignoring, "WHERE") {
 		t.Errorf("got %q (%v) and %q (%v)", statement, err, ignoring, ignoringError)
 	}
+}
+
+func TestAQueryFilterAppliesToAReferenceThatALambdaFollows(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		db = filteredDB(t, db, conn)
+		withChapters(t, conn)
+
+		// act
+		ofDeleted, deletedError := db.Source[chapter]().Where(func(c chapter) bool { return c.Journal.Row.Name == "b" }).ToList(context.Background())
+		ofOtherTenant, otherError := db.Source[chapter]().Where(func(c chapter) bool { return c.Journal.Row.Name == "c" }).ToList(context.Background())
+		ofVisible, visibleError := db.Source[chapter]().Where(func(c chapter) bool { return c.Journal.Row.Name == "a" }).ToList(context.Background())
+		ignoring, ignoringError := db.Source[chapter]().IgnoreQueryFilters().Where(func(c chapter) bool { return c.Journal.Row.Name == "b" }).ToList(context.Background())
+
+		// assert
+		if deletedError != nil || otherError != nil || visibleError != nil || ignoringError != nil {
+			t.Fatal(deletedError, otherError, visibleError, ignoringError)
+		}
+
+		if len(ofDeleted) != 0 || len(ofOtherTenant) != 0 || len(ofVisible) != 1 || len(ignoring) != 1 {
+			t.Errorf("got %v, %v, %v and %v, want none, none, x1 and x2 when the filter is ignored", ofDeleted, ofOtherTenant, ofVisible, ignoring)
+		}
+	})
+}
+
+func TestAHiddenReferenceKeepsTheRowThatPointsToIt(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		db = filteredDB(t, db, conn)
+		withChapters(t, conn)
+
+		// act
+		titles, err := db.Source[chapter]().
+			Where(func(c chapter) bool { return c.Journal.Row.Name == "a" || c.Title == "x2" }).
+			OrderBy(func(c chapter) any { return c.Title }).
+			Select(func(c chapter) string { return c.Title }).
+			ToList(context.Background())
+
+		// assert
+		if err != nil || !slices.Equal(titles, []string{"x1", "x2"}) {
+			t.Errorf("got %v and %v, want x1 and x2, because x2 stays and only its journal is hidden", titles, err)
+		}
+	})
+}
+
+func TestTheArgumentsOfAReferenceFilterComeBeforeTheOnesOfTheWhere(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		db = filteredDB(t, db, conn)
+		withChapters(t, conn)
+
+		// act
+		titles, err := db.Source[chapter]().
+			Where(func(c chapter) bool { return c.Title != "nothing" }).
+			Where(func(c chapter) bool { return c.Journal.Row.Name == "a" }).
+			Select(func(c chapter) string { return c.Title }).
+			ToList(context.Background())
+
+		// assert
+		if err != nil || !slices.Equal(titles, []string{"x1"}) {
+			t.Errorf("got %v and %v, want x1", titles, err)
+		}
+	})
 }
