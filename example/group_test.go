@@ -24,6 +24,16 @@ type UserAndTotal struct {
 	Total  int
 }
 
+// average is how a database writes the AVG of a column. MySQL casts it to a double, because its AVG
+// of a whole number is a DECIMAL with four digits.
+func average(fixture dialectFixture, column string) string {
+	if fixture.dialect.QuoteIdentifier("a") == "`a`" {
+		return "AVG(CAST(" + column + " AS DOUBLE))"
+	}
+
+	return "AVG(" + column + ")"
+}
+
 func TestGroupBySQL(t *testing.T) {
 	minOrders := 1
 	for _, fixture := range fixtures {
@@ -51,7 +61,7 @@ func TestGroupBySQL(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := "SELECT " + quote("t0") + "." + quote("user_id") + ", COUNT(*), SUM(" + quote("t0") + "." + quote("total") + "), AVG(" + quote("t0") + "." + quote("total") + "), MAX(" + quote("t0") + "." + quote("total") + ")" +
+				want := "SELECT " + quote("t0") + "." + quote("user_id") + ", COUNT(*), SUM(" + quote("t0") + "." + quote("total") + "), " + average(fixture, quote("t0")+"."+quote("total")) + ", MAX(" + quote("t0") + "." + quote("total") + ")" +
 					" FROM " + quote("orders") + " AS " + quote("t0") +
 					" WHERE (" + quote("t0") + "." + quote("total") + " > " + placeholder(1) + ")" +
 					" GROUP BY " + quote("t0") + "." + quote("user_id") +

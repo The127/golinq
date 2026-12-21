@@ -835,7 +835,7 @@ func (r *renderer) renderSubquery(node Subquery) (string, error) {
 	}
 
 	if paged && node.Kind != SubAny {
-		statement = "SELECT " + pagedResult(node, r.quote(pagedColumnName)) + " FROM (" + statement + ") AS " + r.quote(r.newAlias())
+		statement = "SELECT " + r.pagedResult(node, r.quote(pagedColumnName)) + " FROM (" + statement + ") AS " + r.quote(r.newAlias())
 	}
 
 	switch node.Kind {
@@ -865,7 +865,7 @@ func (r *renderer) pagedColumn(node Subquery, selected string) string {
 }
 
 // pagedResult is what the SELECT around a page of rows picks.
-func pagedResult(node Subquery, valueColumn string) string {
+func (r *renderer) pagedResult(node Subquery, valueColumn string) string {
 	switch node.Kind {
 	case SubCount:
 		return "COUNT(*)"
@@ -873,7 +873,7 @@ func pagedResult(node Subquery, valueColumn string) string {
 		return valueColumn
 	}
 
-	return aggregateFunctions[node.Kind] + "(" + valueColumn + ")"
+	return r.aggregateCall(aggregateFunctions[node.Kind], valueColumn)
 }
 
 // subquerySelected renders what the subquery selects. A page of rows selects the plain values,
@@ -891,7 +891,7 @@ func (r *renderer) subquerySelected(node Subquery, paged bool) (string, error) {
 		}
 
 		if function, isAggregate := aggregateFunctions[node.Kind]; isAggregate && !paged {
-			return function + "(" + selector + ")", nil
+			return r.aggregateCall(function, selector), nil
 		}
 
 		return selector, nil
@@ -1204,7 +1204,22 @@ func (r *renderer) renderAggregate(node Aggregate) (string, error) {
 
 	selected, err := r.render(node.Selector)
 
-	return function + "(" + selected + ")", err
+	return r.aggregateCall(function, selected), err
+}
+
+// AverageDialect is a dialect whose AVG of whole numbers loses the fraction, and that writes the
+// average of a value in a way that keeps it. MySQL gives a DECIMAL with four digits.
+type AverageDialect interface {
+	Average(value string) string
+}
+
+// aggregateCall writes SUM(value), AVG(value) and the other aggregates.
+func (r *renderer) aggregateCall(function, value string) string {
+	if average, isAverage := r.dialect.(AverageDialect); isAverage && function == "AVG" {
+		return average.Average(value)
+	}
+
+	return function + "(" + value + ")"
 }
 
 var windowFunctions = map[WindowKind]string{
@@ -1228,7 +1243,7 @@ func (r *renderer) renderWindowCall(node WindowCall) (string, error) {
 		return "", err
 	}
 
-	return windowFunctions[node.Kind] + "(" + arguments + ") OVER (" + over + ")", nil
+	return r.aggregateCall(windowFunctions[node.Kind], arguments) + " OVER (" + over + ")", nil
 }
 
 func (r *renderer) windowArguments(node WindowCall) (string, error) {

@@ -145,7 +145,7 @@ func TestToSQL(t *testing.T) {
 			},
 			wantSQL: map[string]string{
 				"postgres": `SELECT "t0"."id", "t0"."name", "t0"."age", "t0"."email", "t0"."created_at" FROM "users" AS "t0" WHERE ((SELECT AVG("t1"."total") FROM "orders" AS "t1" WHERE ("t1"."user_id" = "t0"."id")) > $1)`,
-				"mysql":    "SELECT `t0`.`id`, `t0`.`name`, `t0`.`age`, `t0`.`email`, `t0`.`created_at` FROM `users` AS `t0` WHERE ((SELECT AVG(`t1`.`total`) FROM `orders` AS `t1` WHERE (`t1`.`user_id` = `t0`.`id`)) > ?)",
+				"mysql":    "SELECT `t0`.`id`, `t0`.`name`, `t0`.`age`, `t0`.`email`, `t0`.`created_at` FROM `users` AS `t0` WHERE ((SELECT AVG(CAST(`t1`.`total` AS DOUBLE)) FROM `orders` AS `t1` WHERE (`t1`.`user_id` = `t0`.`id`)) > ?)",
 			},
 			wantArguments: []any{50.5},
 		},
