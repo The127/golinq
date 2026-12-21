@@ -57,6 +57,7 @@ type Triggers[T any] struct {
 
 // Triggers returns the triggers of T on the DB. Every call returns a value for the same list.
 func (db *DB) Triggers[T any]() *Triggers[T] {
+	db = db.root()
 	db.triggers.install(db)
 
 	return &Triggers[T]{db: db}

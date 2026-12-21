@@ -75,10 +75,12 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return nil
 	}
 
-	tx, err := s.db.conn.BeginTx(ctx, nil)
+	unit, err := s.db.begin(ctx)
 	if err != nil {
 		return err
 	}
+
+	tx := unit.tx
 
 	changes := s.changesOf(operations)
 	applications := make([]applied, 0, len(operations))
@@ -95,7 +97,7 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		if err != nil {
 			undoAll()
 
-			return errors.Join(err, rollback(tx))
+			return joinRollback(err, unit.rollback())
 		}
 
 		applications = append(applications, application)
@@ -105,23 +107,25 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		if err := interceptor.Saved(ctx, &SaveContext{Session: s, Tx: tx, Changes: changes}); err != nil {
 			undoAll()
 
-			return errors.Join(err, rollback(tx))
+			return joinRollback(err, unit.rollback())
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := unit.commit(); err != nil {
 		undoAll()
 
-		return s.db.TranslateError(err)
+		return err
 	}
 
 	for _, application := range applications {
 		application.settle()
 	}
 
-	for _, interceptor := range interceptors.committed {
-		interceptor.Committed(ctx, &SaveContext{Session: s, Changes: changes})
-	}
+	s.db.afterCommit(func() {
+		for _, interceptor := range interceptors.committed {
+			interceptor.Committed(ctx, &SaveContext{Session: s, Changes: changes})
+		}
+	})
 
 	return nil
 }
