@@ -1,0 +1,57 @@
+# Changelog
+
+## 0.1.0 (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* name the module github.com/The127/golinq
+* **linq:** let a query go on after Select
+* **linq:** make Include return the pointers that the Session tracks
+
+### Features
+
+* **linq:** add a Session with change tracking and optimistic concurrency ([e6c671d](https://github.com/The127/golinq/commit/e6c671dc0d47a550a532020dd576c877c8bc0bbb))
+* **linq:** add alternate keys ([1b63b63](https://github.com/The127/golinq/commit/1b63b639a2d548cc29baea239ed2d4d15841aafb))
+* **linq:** add bulk updates and deletes, and your own SQL ([7e16569](https://github.com/The127/golinq/commit/7e16569f5d20671afd194afc4ff2773611786c4c))
+* **linq:** add ILike, a Like that ignores the case on every database ([e56acd9](https://github.com/The127/golinq/commit/e56acd95b2a1d517a1fedf767722d92bd755cb62))
+* **linq:** add Like, and functions that only some databases have ([d55292e](https://github.com/The127/golinq/commit/d55292e130477793576ea809007b5c0588562ce1))
+* **linq:** add query filters ([fae9c37](https://github.com/The127/golinq/commit/fae9c3756531f8a44b91d613f77f726c383bd32e))
+* **linq:** add transactions across several saves ([bbd288f](https://github.com/The127/golinq/commit/bbd288f60d0b8806a7f5880a2d541d3094456b7b))
+* **linq:** add triggers for one entity type ([3231441](https://github.com/The127/golinq/commit/32314411ecacab93f96968194a3ddabfb57e6d59))
+* **linq:** add window functions ([4f8b724](https://github.com/The127/golinq/commit/4f8b724838026a24d1f273518551b6c52060dd08))
+* **linq:** choose the names of tables and columns with a naming strategy ([afcf243](https://github.com/The127/golinq/commit/afcf24336cad085493e740a78f5d9a3f1effd0fa))
+* **linq:** finish transactions with options and session rollback ([f6a120f](https://github.com/The127/golinq/commit/f6a120fc8489898efbd81dc8a2835b4ea2d7badd))
+* **linq:** give a column a default, and let the session use it ([c438a94](https://github.com/The127/golinq/commit/c438a948d51a14de4c6f73c36ab97ae8175d1695))
+* **linq:** give indexes a name, a method and the options of the databases ([336eed8](https://github.com/The127/golinq/commit/336eed8646b9140123504532b8437ac60172d9dc))
+* **linq:** give Set the other methods of Query ([167243a](https://github.com/The127/golinq/commit/167243ac782e88f8f4555478d6edf4084045c02e))
+* **linq:** go on after a Select of a single value ([ba25dfa](https://github.com/The127/golinq/commit/ba25dfa08e5fda3f9def51c33e7f6e452a9955a8))
+* **linq:** hook into SaveChanges with interceptors ([23c9e3a](https://github.com/The127/golinq/commit/23c9e3a3646ee178ace56af5ff625f16eff9dd4c))
+* **linq:** join a query that went on after Select ([6449981](https://github.com/The127/golinq/commit/644998148d63f41706c0df83f86e3bb52cd95700))
+* **linq:** let a query go on after Select ([0ad9ce9](https://github.com/The127/golinq/commit/0ad9ce9a2ce8b0a9a728fe69c2eb653e49f5989d))
+* **linq:** make Include return the pointers that the Session tracks ([f5aac1f](https://github.com/The127/golinq/commit/f5aac1f35cbd9d74da6ea7d0a9d7533d9e9117df))
+* **linq:** make the foreign keys follow the navigation properties ([d77e35e](https://github.com/The127/golinq/commit/d77e35e8b9a7e3a22a4bdc2f9cc2b7045dbe5a3c))
+* **linq:** mark an integer field as the version of a row ([6b17118](https://github.com/The127/golinq/commit/6b17118e29053df104d5413632785dc4abc05a89))
+* **linq:** name foreign keys and primary keys, and choose the names by convention ([729509b](https://github.com/The127/golinq/commit/729509b00b4d859ede7225ad096de14afab48313))
+* **linq:** read inside a JSON field in a query ([0e3d891](https://github.com/The127/golinq/commit/0e3d891efb84732c73d82844d77b007bb97424e1))
+* **linq:** read through the session, like a DbSet ([a49e0c8](https://github.com/The127/golinq/commit/a49e0c8b465f551fac72cbda1bd44689e39f81fd))
+* **linq:** store a struct, map or slice as JSON ([823d455](https://github.com/The127/golinq/commit/823d45573f83e855900c9ada773320db7a83cd72))
+* **linq:** support UUID columns and keys ([fe36bbc](https://github.com/The127/golinq/commit/fe36bbcbe47e00c0b486c9ba8abab8bb7ad5e14d))
+* **linq:** turn the errors of the database into errors you can test for ([926dbd5](https://github.com/The127/golinq/commit/926dbd514cae8bc85c59d15f5624ce8287d4b4e6))
+* **postgres:** classify the errors of lib/pq ([7b82aa3](https://github.com/The127/golinq/commit/7b82aa3cb6108e8042073c36944cb200749b31b7))
+* **sqlite:** add a dialect for SQLite ([c2a0a8a](https://github.com/The127/golinq/commit/c2a0a8af703bc3f4bdb36ade5a6a94fb43cffecc))
+
+
+### Bug Fixes
+
+* **golinq:** let golinq overlay write into a directory that exists ([a35c573](https://github.com/The127/golinq/commit/a35c573e0ff46e5fcc03860ae24c04697c0981de))
+* **golinq:** let the mutation test run with the precompiled sources ([fee59f8](https://github.com/The127/golinq/commit/fee59f874844ada09af80e84442e08bb91a6ce4d))
+* **golinq:** make the cover tool read the precompiled sources ([e2a8666](https://github.com/The127/golinq/commit/e2a86665ef2231639197b63a21c4a0e3312280f9))
+* **golinq:** use real paths in the mutate worktree ([f404fe2](https://github.com/The127/golinq/commit/f404fe274969f43f16630c644089fca4e19e425a))
+* **linq:** apply query filters to a ManyToOne that a lambda follows ([6fa29b3](https://github.com/The127/golinq/commit/6fa29b3c344af2fb6ef2966d238f9575c986db8a))
+* **linq:** refuse to add an entity with an empty key it can't generate ([a8d5efb](https://github.com/The127/golinq/commit/a8d5efb6fb1b3799f74de01407040d028376b7bc))
+
+
+### Code Refactoring
+
+* name the module github.com/The127/golinq ([5a605b0](https://github.com/The127/golinq/commit/5a605b0ce7420c4b8355494027e156cfcafec844))
