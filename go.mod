@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/lib/pq v1.12.3
 	github.com/urfave/cli/v3 v3.16.0
 	golang.org/x/tools v0.54.0
 )

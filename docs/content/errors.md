@@ -80,5 +80,5 @@ err = db.TranslateError(err)
 
 ## What a dialect has to do
 
-The PostgreSQL and MySQL dialects know the errors of their drivers, `pgx` and `go-sql-driver/mysql`. Another driver, or another database, needs a dialect that implements `linq.ErrorClassifier` with the method `ClassifyError(err error) (linq.Failure, bool)`. Without it, nothing is translated.
+The PostgreSQL dialect knows the errors of `pgx` and `lib/pq`, and the MySQL dialect knows the ones of `go-sql-driver/mysql`. Another driver, or another database, needs a dialect that implements `linq.ErrorClassifier` with the method `ClassifyError(err error) (linq.Failure, bool)`. Without it, nothing is translated.
 

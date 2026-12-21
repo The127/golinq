@@ -11,7 +11,7 @@ import (
 db := linq.Open(conn, postgres.Dialect{})
 ```
 
-`conn` is a `*sql.DB`. Use the driver you like. The tests of golinq use `pgx` for PostgreSQL and `go-sql-driver/mysql` for MySQL.
+`conn` is a `*sql.DB`. Use the driver you like. The tests of golinq use `pgx` for PostgreSQL and `go-sql-driver/mysql` for MySQL. For PostgreSQL, `lib/pq` works too, and [database errors](errors.md) are translated for both.
 
 ## What differs
 
