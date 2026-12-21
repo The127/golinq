@@ -30,6 +30,7 @@ Go 1.27 or newer, because queries use generic methods like `db.Source[User]()` a
 - To map your structs to tables, read [mapping](mapping.md).
 - To change rows, read [change tracking](sessions.md). To change many rows with one statement, read [bulk operations](queries/bulk.md).
 - To change a schema, read [migrations](migrations.md).
+- To save, read and save again as one unit, read [transactions](transactions.md).
 - To run code on every save, read [interceptors](interceptors.md). For code about one type, read [triggers](triggers.md).
 - To react to a refused row, read [database errors](errors.md).
 - To see what doesn't work yet, read the [limits](limits.md).
