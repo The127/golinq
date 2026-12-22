@@ -675,6 +675,8 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		}
 
 		return "UPPER(" + operand + ")", err
+	case FuncYear, FuncMonth, FuncDay, FuncHour, FuncMinute, FuncSecond:
+		return r.renderTimePart(node)
 	case FuncReplace:
 		return r.renderFunction("REPLACE", node)
 	case FuncAbs:
@@ -708,6 +710,42 @@ func (r *renderer) renderFunction(name string, node Call) (string, error) {
 	}
 
 	return name + "(" + strings.Join(arguments, ", ") + ")", nil
+}
+
+// TimePart is a part of a time that a database can read.
+type TimePart string
+
+// The parts of a time.
+const (
+	PartYear   TimePart = "year"
+	PartMonth  TimePart = "month"
+	PartDay    TimePart = "day"
+	PartHour   TimePart = "hour"
+	PartMinute TimePart = "minute"
+	PartSecond TimePart = "second"
+)
+
+// TimePartDialect is a dialect that reads a part of a time as an integer.
+type TimePartDialect interface {
+	TimePart(part TimePart, value string) string
+}
+
+var timeParts = map[Function]TimePart{
+	FuncYear: PartYear, FuncMonth: PartMonth, FuncDay: PartDay, FuncHour: PartHour, FuncMinute: PartMinute, FuncSecond: PartSecond,
+}
+
+func (r *renderer) renderTimePart(node Call) (string, error) {
+	operand, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	dialect, canRead := r.dialect.(TimePartDialect)
+	if !canRead {
+		return "", errors.New("linq: this database can't read a part of a time in a lambda")
+	}
+
+	return dialect.TimePart(timeParts[node.Func], operand), nil
 }
 
 // LengthDialect is a dialect that counts the bytes and the characters of a text. Go counts bytes in

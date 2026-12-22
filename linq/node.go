@@ -97,6 +97,13 @@ const (
 	FuncToUpper
 	// FuncReplace is strings.ReplaceAll(text, old, new) and FuncAbs is math.Abs(number).
 	FuncReplace
+	// FuncYear to FuncSecond are the methods of time.Time with the same names.
+	FuncYear
+	FuncMonth
+	FuncDay
+	FuncHour
+	FuncMinute
+	FuncSecond
 	FuncAbs
 	FuncLike
 	FuncILike

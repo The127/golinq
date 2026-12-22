@@ -65,6 +65,17 @@ func (Dialect) ByteLength(text string) string { return "LENGTH(CAST(" + text + "
 // CharLength counts the characters of a text.
 func (Dialect) CharLength(text string) string { return "LENGTH(" + text + ")" }
 
+// TimePart reads a part of a time as an integer. The driver stores a time as text like
+// "2024-03-15 13:45:30 +0000 UTC", which strftime can't read, so the part is cut out of the text.
+// It is the part in the zone that the time was stored with.
+func (Dialect) TimePart(part linq.TimePart, value string) string {
+	positions := map[linq.TimePart]string{
+		linq.PartYear: "1, 4", linq.PartMonth: "6, 2", linq.PartDay: "9, 2", linq.PartHour: "12, 2", linq.PartMinute: "15, 2", linq.PartSecond: "18, 2",
+	}[part]
+
+	return "CAST(SUBSTR(" + value + ", " + positions + ") AS INTEGER)"
+}
+
 // Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
 func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {

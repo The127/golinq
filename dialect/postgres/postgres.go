@@ -78,6 +78,11 @@ func (Dialect) ByteLength(text string) string { return "OCTET_LENGTH(" + text + 
 // CharLength counts the characters of a text.
 func (Dialect) CharLength(text string) string { return "CHAR_LENGTH(" + text + ")" }
 
+// TimePart reads a part of a time as an integer. EXTRACT gives a numeric, which is cast so it scans into an int.
+func (Dialect) TimePart(part linq.TimePart, value string) string {
+	return "CAST(EXTRACT(" + string(part) + " FROM " + value + ") AS integer)"
+}
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 

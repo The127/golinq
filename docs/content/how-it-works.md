@@ -43,6 +43,7 @@ A lambda has a single `return` statement. In it you can use:
 - comparisons, `&&`, `||`, `!`, arithmetic and `+` on strings
 - `*x` for a pointer field
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower` and `ToUpper`
+- `Year`, `Month`, `Day`, `Hour`, `Minute` and `Second` of a `time.Time`
 - `strings.ReplaceAll(text, old, new)` and `math.Abs(number)`
 - `len(text)` for the bytes and `utf8.RuneCountInString(text)` for the characters of a text
 - `After`, `Before` and `Equal` of a `time.Time` field
