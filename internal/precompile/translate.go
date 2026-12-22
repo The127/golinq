@@ -22,7 +22,7 @@ var binaryOperators = map[token.Token]string{
 
 var stringFunctions = map[string]string{
 	"Contains": "FuncContains", "HasPrefix": "FuncHasPrefix", "HasSuffix": "FuncHasSuffix",
-	"ToLower": "FuncToLower", "ToUpper": "FuncToUpper",
+	"ToLower": "FuncToLower", "ToUpper": "FuncToUpper", "ReplaceAll": "FuncReplace",
 }
 
 // subqueryKinds maps the terminal methods of linq.Query inside a lambda to constants of package linq.
@@ -552,6 +552,10 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	switch {
 	case sqlFunctionPackage(function) != "":
 		return t.dialectCall(expr, sqlFunctionPackage(function), function.Name())
+	case function.Pkg().Path() == "strings" && function.Name() == "Replace":
+		return t.replaceCall(expr)
+	case function.Pkg().Path() == "math" && function.Name() == "Abs":
+		return t.stringCall(expr, "FuncAbs")
 	case function.Pkg().Path() == "strings" && stringFunctions[function.Name()] != "":
 		return t.stringCall(expr, stringFunctions[function.Name()])
 	case function.Pkg().Path() == "slices" && function.Name() == "Contains":
@@ -626,6 +630,21 @@ func (t *translator) textLength(expr *ast.CallExpr) (string, bool, error) {
 	call, err := t.stringCall(expr, function)
 
 	return call, true, err
+}
+
+// replaceCall reads strings.Replace(text, old, new, -1). Databases replace every match, so a count
+// that limits the replacements can't be written.
+func (t *translator) replaceCall(expr *ast.CallExpr) (string, error) {
+	if len(expr.Args) != 4 {
+		return "", t.errorf(expr, "unsupported call")
+	}
+
+	count := t.info.Types[expr.Args[3]].Value
+	if count == nil || count.String() != "-1" {
+		return "", t.errorf(expr, "strings.Replace replaces every match in SQL, so the count must be the constant -1. Use strings.ReplaceAll")
+	}
+
+	return t.stringCall(&ast.CallExpr{Fun: expr.Fun, Args: expr.Args[:3]}, "FuncReplace")
 }
 
 func (t *translator) stringCall(expr *ast.CallExpr, function string) (string, error) {

@@ -675,6 +675,10 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		}
 
 		return "UPPER(" + operand + ")", err
+	case FuncReplace:
+		return r.renderFunction("REPLACE", node)
+	case FuncAbs:
+		return r.renderFunction("ABS", node)
 	case FuncByteLength, FuncCharLength:
 		return r.renderLength(node)
 	case FuncContains, FuncHasPrefix, FuncHasSuffix:
@@ -688,6 +692,22 @@ func (r *renderer) renderCall(node Call) (string, error) {
 	}
 
 	return "", fmt.Errorf("linq: unknown function %d", node.Func)
+}
+
+// renderFunction writes name(arguments), which PostgreSQL, MySQL and SQLite all understand.
+func (r *renderer) renderFunction(name string, node Call) (string, error) {
+	arguments := make([]string, len(node.Args))
+
+	for index, argument := range node.Args {
+		text, err := r.render(argument)
+		if err != nil {
+			return "", err
+		}
+
+		arguments[index] = text
+	}
+
+	return name + "(" + strings.Join(arguments, ", ") + ")", nil
 }
 
 // LengthDialect is a dialect that counts the bytes and the characters of a text. Go counts bytes in

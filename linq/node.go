@@ -95,6 +95,9 @@ const (
 	FuncByteLength
 	FuncCharLength
 	FuncToUpper
+	// FuncReplace is strings.ReplaceAll(text, old, new) and FuncAbs is math.Abs(number).
+	FuncReplace
+	FuncAbs
 	FuncLike
 	FuncILike
 	FuncJSONContains
