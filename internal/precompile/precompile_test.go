@@ -97,13 +97,15 @@ func TestOverlayAddsTheImportItNeeds(t *testing.T) {
 
 func TestOverlayRejectsUnsupportedLambda(t *testing.T) {
 	tests := map[string]string{
-		"testdata/unsupported":   "unsupported.go:8:",
-		"testdata/badsubquery":   "must start with db.Source",
-		"testdata/notliteral":    "pass a function literal",
-		"testdata/badwindow":     "write the whole window in the lambda",
-		"testdata/shadowednamed": "hides it",
-		"testdata/anyaftertake":  "after Skip or Take",
-		"testdata/badorder":      "Where after Take",
+		"testdata/unsupported":     "unsupported.go:8:",
+		"testdata/badsubquery":     "must start with db.Source",
+		"testdata/notliteral":      "pass a function literal",
+		"testdata/badwindow":       "write the whole window in the lambda",
+		"testdata/shadowednamed":   "hides it",
+		"testdata/anyaftertake":    "after Skip or Take",
+		"testdata/badorder":        "Where after Take",
+		"testdata/reassignedlocal": "local variable",
+		"testdata/ifstatement":     "local variable",
 	}
 	for directory, want := range tests {
 		t.Run(directory, func(t *testing.T) {

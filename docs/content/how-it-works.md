@@ -37,7 +37,14 @@ This is also why `minAge` in the example above is a `$1` and not part of the SQL
 
 ## What a lambda may contain
 
-A lambda has a single `return` statement. In it you can use:
+A lambda is local variables and one `return` statement. A local variable is declared once with `:=` and never assigned again:
+
+```go
+Where(func(u User) bool { limit := minimum * 2; return u.Age >= limit })
+Select(func(u User) Summary { years := u.Age + 1; return Summary{Label: u.Name, Years: years} })
+```
+
+A variable that doesn't read the row is computed by Go when the query is built. One that reads the row is written into the SQL wherever you use it. `if`, `switch` and loops aren't supported. In the `return` you can use:
 
 - fields of the parameter, like `u.Age`, and nested fields in a [join](queries/joins.md)
 - comparisons, `&&`, `||`, `!`, arithmetic and `+` on strings
@@ -56,7 +63,7 @@ A `Select` returns a struct literal with keyed fields, or a single value.
 If a lambda has something golinq can't translate, the build fails and says where:
 
 ```
-/home/you/project/bad.go:6:26: golinq: a lambda body must be a single return statement
+/home/you/project/bad.go:6:26: golinq: a lambda body is local variables, like limit := 3, and one return statement. If, switch and loops aren't supported
 ```
 
 The error comes from `golinq`, not from the compiler. It names the file, the line and the column of the lambda. Fix it and build again.

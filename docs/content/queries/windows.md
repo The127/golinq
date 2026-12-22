@@ -60,6 +60,6 @@ The ends are `linq.UnboundedPreceding`, `linq.Preceding(n)`, `linq.CurrentRow`, 
 
 ## Limits
 
-- Write the whole window in the lambda. A lambda has one `return`, so a window can't be a variable, and each field repeats its `linq.Over()`.
+- Write the whole window in the lambda. A window can be a local variable of the lambda, like `rank := linq.Over().PartitionBy(o.UserID).RowNumber()`, but not a variable outside it, and each field of the result needs its own `linq.Over()`.
 - A window function can't be inside an aggregate or in `Where`, `GroupBy` or a join key.
 - Both PostgreSQL and MySQL 8 support all of these. MySQL before 8.0 doesn't have window functions.

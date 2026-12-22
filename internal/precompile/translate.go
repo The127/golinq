@@ -44,12 +44,17 @@ type translator struct {
 	sources    map[types.Object]int
 	nextSource int
 	captures   []string
+	// rowLocals are the local variables that read a row. Their value is written wherever they are used.
+	rowLocals map[types.Object]ast.Expr
+	// prelude are the other local variables, as Go statements. They run when the query is built,
+	// before the captured values are read.
+	prelude []string
 }
 
 // newTranslator reads a lambda. Its parameters are sources 0, 1 and so on.
 // Subqueries get the numbers after them.
 func newTranslator(fileSet *token.FileSet, info *types.Info, typeNames types.Qualifier, qualifier string, lambda *ast.FuncLit) *translator {
-	t := &translator{fileSet: fileSet, info: info, typeNames: typeNames, qualifier: qualifier, sources: map[types.Object]int{}}
+	t := &translator{fileSet: fileSet, info: info, typeNames: typeNames, qualifier: qualifier, sources: map[types.Object]int{}, rowLocals: map[types.Object]ast.Expr{}}
 
 	for _, field := range lambda.Type.Params.List {
 		for _, name := range field.Names {
@@ -80,15 +85,26 @@ func (t *translator) translateBody(lambda *ast.FuncLit) (nodeSource, argsSource 
 
 	argsSource = "nil"
 	if len(t.captures) > 0 {
-		argsSource = "func() []any { return []any{" + strings.Join(t.captures, ", ") + "} }"
+		argsSource = "func() []any { " + strings.Join(t.prelude, "") + "return []any{" + strings.Join(t.captures, ", ") + "} }"
 	}
 
 	return nodeSource, argsSource, nil
 }
 
+// returnedExpression reads a lambda body: local variables that are declared once, and then one return.
 func (t *translator) returnedExpression(lambda *ast.FuncLit) (ast.Expr, error) {
-	if len(lambda.Body.List) == 1 {
-		if returned, isReturn := lambda.Body.List[0].(*ast.ReturnStmt); isReturn {
+	statements := lambda.Body.List
+
+	for len(statements) > 1 {
+		if err := t.localVariable(statements[0]); err != nil {
+			return nil, err
+		}
+
+		statements = statements[1:]
+	}
+
+	if len(statements) == 1 {
+		if returned, isReturn := statements[0].(*ast.ReturnStmt); isReturn {
 			if len(returned.Results) != 1 {
 				return nil, t.errorf(returned, "a lambda must return exactly one value")
 			}
@@ -97,7 +113,44 @@ func (t *translator) returnedExpression(lambda *ast.FuncLit) (ast.Expr, error) {
 		}
 	}
 
-	return nil, t.errorf(lambda, "a lambda body must be a single return statement")
+	return nil, t.errorf(lambda, "a lambda body is local variables, like limit := 3, and one return statement. If, switch and loops aren't supported")
+}
+
+// localVariable reads x := value. A value that reads a row is written wherever x is used. Any other value
+// is computed by Go, when the query is built.
+func (t *translator) localVariable(statement ast.Stmt) error {
+	assignment, isAssignment := statement.(*ast.AssignStmt)
+	if !isAssignment || assignment.Tok != token.DEFINE || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
+		return t.errorf(statement, "before its return, a lambda can only declare a local variable with :=, like limit := 3. A local variable can't be assigned again")
+	}
+
+	name, isName := assignment.Lhs[0].(*ast.Ident)
+	if !isName || name.Name == "_" {
+		return t.errorf(statement, "a local variable of a lambda needs a name")
+	}
+
+	variable := t.info.Defs[name]
+
+	if t.readsRows(assignment.Rhs[0]) {
+		t.rowLocals[variable] = assignment.Rhs[0]
+
+		return nil
+	}
+
+	for _, existing := range t.prelude {
+		if strings.HasPrefix(existing, name.Name+" := ") {
+			return t.errorf(statement, "%s is declared twice in the functions of this call, so its value would be unclear. Use another name", name.Name)
+		}
+	}
+
+	var source bytes.Buffer
+	if err := format.Node(&source, t.fileSet, assignment.Rhs[0]); err != nil {
+		return err
+	}
+
+	t.prelude = append(t.prelude, fmt.Sprintf("%s := %s; _ = %s; ", name.Name, source.String(), name.Name))
+
+	return nil
 }
 
 func (t *translator) projection(literal *ast.CompositeLit) (string, error) {
@@ -129,6 +182,12 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 
 	if !t.readsRows(expr) {
 		return t.capture(expr)
+	}
+
+	if identifier, isIdentifier := expr.(*ast.Ident); isIdentifier {
+		if value, isRowLocal := t.rowLocals[t.info.Uses[identifier]]; isRowLocal {
+			return t.node(value)
+		}
 	}
 
 	if identifier, isIdentifier := expr.(*ast.Ident); isIdentifier {
@@ -185,7 +244,8 @@ func (t *translator) readsRows(expr ast.Expr) bool {
 		switch node := node.(type) {
 		case *ast.Ident:
 			_, isParameter := t.sources[t.info.Uses[node]]
-			found = found || isParameter
+			_, isRowLocal := t.rowLocals[t.info.Uses[node]]
+			found = found || isParameter || isRowLocal
 		case *ast.CallExpr:
 			found = found || t.isSubqueryCall(node) || t.isSQLFunction(node)
 		}
