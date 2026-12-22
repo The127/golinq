@@ -66,6 +66,12 @@ func upsertClause(conflict, assignments []string) string {
 	return clause + " DO UPDATE SET " + strings.Join(assignments, ", ")
 }
 
+// CastToFloat converts to a double.
+func (Dialect) CastToFloat(value string) string { return "CAST(" + value + " AS double precision)" }
+
+// CastToInteger cuts the fraction off first, because PostgreSQL rounds when it converts.
+func (Dialect) CastToInteger(value string) string { return "CAST(TRUNC(" + value + ") AS bigint)" }
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 

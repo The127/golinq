@@ -29,6 +29,23 @@ type Const struct{ Value any }
 // into the slice that Expr.Args returns.
 type Param struct{ Index int }
 
+// CastKind is the type that a Cast converts to.
+type CastKind int
+
+// The kinds of a Cast.
+const (
+	// CastFloat converts to a floating point number, so a division keeps its fraction.
+	CastFloat CastKind = iota + 1
+	// CastInteger converts a number to a whole number and drops the fraction, like a conversion in Go.
+	CastInteger
+)
+
+// Cast is a conversion of a number, like float64(u.Age) or int(price).
+type Cast struct {
+	Operand Node
+	To      CastKind
+}
+
 // Operator is an operation with two sides. The renderer and the dialect decide
 // how a database writes it.
 type Operator int
@@ -305,6 +322,7 @@ func (Const) isNode()       {}
 func (Param) isNode()       {}
 func (Binary) isNode()      {}
 func (Not) isNode()         {}
+func (Cast) isNode()        {}
 func (InList) isNode()      {}
 func (Subquery) isNode()    {}
 func (Apply) isNode()       {}

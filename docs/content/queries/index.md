@@ -114,6 +114,8 @@ In the subquery, the column of a single value is called `Value`. A sort that you
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower`, `ToUpper`. The first three match `%` and `_` in captured text literally
 - `slices.Contains(ids, u.ID)` becomes `IN (...)` with one argument per element. An empty slice matches nothing
 - `x == nil` becomes `IS NULL`, also when a captured pointer is nil at run time
+- A conversion of a number, like `float64(u.Age) / 2`, `int(price * 0.9)` or `int64(u.ID)`. Without `float64`, dividing two integers drops the fraction. A conversion to an integer drops the fraction too, like in Go
+- A minus sign in front of a value, like `-u.Age`
 - Anything that doesn't use the parameter is evaluated by Go and sent as a query argument
 
 ## Locking rows
