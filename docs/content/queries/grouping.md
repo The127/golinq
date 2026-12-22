@@ -20,7 +20,7 @@ totals, err := db.Source[Order]().
 This runs `GROUP BY user_id HAVING COUNT(*) > ?`. A group has `Key`, `Count()`, `Sum`, `Avg`, `Min` and `Max`.
 To group by more than one column, return a struct literal with keyed fields and read one field of it, like `g.Key.UserID`.
 
-Note that the numbers in a key, like the `40` in `o.Total % 40`, go into the SQL text and not into the arguments. The database needs the key in the column list and in `GROUP BY` to be the same expression.
+Note that the numbers in a key, like the `40` in `o.Total % 40`, go into the SQL text and not into the arguments. The database needs the key in the column list and in `GROUP BY` to be the same expression. A key that is a number alone, like `GroupBy(func(o Order) int { return 0 })`, puts all rows in one group. That is a way to add up a whole table, and an empty table gives no group.
 A key can't hold text, dates or other values besides columns. Group by a column and do the calculation in `Select`.
 
 After `GroupBy` you can sort and page the groups. Their functions read the group like `Where` does:

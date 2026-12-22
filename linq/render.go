@@ -1159,6 +1159,13 @@ func (r *renderer) groupByClause(key *bound) (string, error) {
 			return "", err
 		}
 
+		// A number alone in GROUP BY is the position of a column, so a key that is a constant, like
+		// GroupBy(func(o Order) int { return 0 }), is written as an expression.
+		switch item.Value.(type) {
+		case Const, Param:
+			column = "(" + column + " + 0)"
+		}
+
 		columns[index] = column
 	}
 
