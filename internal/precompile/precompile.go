@@ -78,6 +78,8 @@ func Overlay(directory, workDirectory string) (string, error) {
 			return "", pkg.Errors[0]
 		}
 
+		declarations := functionDeclarations(pkg.TypesInfo, pkg.Syntax)
+
 		for index, file := range pkg.Syntax {
 			path := pkg.CompiledGoFiles[index]
 			if visited[path] || !strings.HasPrefix(path, absoluteDirectory+string(filepath.Separator)) {
@@ -86,7 +88,7 @@ func Overlay(directory, workDirectory string) (string, error) {
 
 			visited[path] = true
 
-			rewritten, changed, err := rewriteFile(pkg.Fset, pkg.TypesInfo, pkg.Types, file, path)
+			rewritten, changed, err := rewriteFile(pkg.Fset, pkg.TypesInfo, pkg.Types, declarations, file, path)
 			if err != nil {
 				return "", err
 			}
@@ -169,7 +171,7 @@ type edit struct {
 	replacement string
 }
 
-func rewriteFile(fileSet *token.FileSet, info *types.Info, current *types.Package, file *ast.File, path string) ([]byte, bool, error) {
+func rewriteFile(fileSet *token.FileSet, info *types.Info, current *types.Package, declarations map[*types.Func]*ast.FuncDecl, file *ast.File, path string) ([]byte, bool, error) {
 	source, err := os.ReadFile(path) //nolint:gosec // the path is in the user's own project
 	if err != nil {
 		return nil, false, err
@@ -199,7 +201,7 @@ func rewriteFile(fileSet *token.FileSet, info *types.Info, current *types.Packag
 				lambdas  []*ast.FuncLit
 			)
 
-			callEdit, lambdas, firstError = rewriteCall(fileSet, info, typeNames, node)
+			callEdit, lambdas, firstError = rewriteCall(fileSet, info, current, declarations, typeNames, node)
 			if callEdit != nil {
 				for _, lambda := range lambdas {
 					rewritten[lambda] = true
@@ -287,7 +289,7 @@ func calledLinqFunction(info *types.Info, call *ast.CallExpr) *types.Func {
 // The call itself stays as written. The edit adds no line breaks, so line
 // numbers in errors still match the original file. It returns nil if the call
 // needs no rewrite.
-func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Qualifier, call *ast.CallExpr) (*edit, []*ast.FuncLit, error) {
+func rewriteCall(fileSet *token.FileSet, info *types.Info, current *types.Package, declarations map[*types.Func]*ast.FuncDecl, typeNames types.Qualifier, call *ast.CallExpr) (*edit, []*ast.FuncLit, error) {
 	called := calledLinqFunction(info, call)
 	if called == nil || len(call.Args) == 0 {
 		return nil, nil, nil
@@ -315,12 +317,16 @@ func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Quali
 	for _, argument := range call.Args[len(call.Args)-lambdaCount:] {
 		lambda, isLiteral := argument.(*ast.FuncLit)
 		if !isLiteral {
+			lambda, isLiteral = namedFunction(info, declarations, argument)
+		}
+
+		if !isLiteral {
 			if isPredicate(info.TypeOf(argument)) && called.Name() == "Where" {
 				// A predicate was translated where it was created.
 				return nil, nil, nil
 			}
 
-			return nil, nil, fmt.Errorf("%s: golinq: pass a function literal, because the precompiler can't read a function it can't see. To reuse a condition, create it with linq.NewPredicate", fileSet.Position(argument.Pos()))
+			return nil, nil, fmt.Errorf("%s: golinq: pass a function literal or the name of a function of this package, because the precompiler can't read a function it can't see. To reuse a condition from another package, create it with linq.NewPredicate", fileSet.Position(argument.Pos()))
 		}
 
 		lambdaTranslator := newTranslator(fileSet, info, typeNames, generatedImport, lambda)
@@ -328,6 +334,12 @@ func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Quali
 		body, args, err := lambdaTranslator.translateBody(lambda)
 		if err != nil {
 			return nil, nil, err
+		}
+
+		if _, isLiteral := argument.(*ast.FuncLit); !isLiteral {
+			if err := checkNamesAtTheCall(fileSet, info, current, lambda, call); err != nil {
+				return nil, nil, err
+			}
 		}
 
 		fmt.Fprintf(&replacement, ".WithLambda(%s, %s)", body, args)
@@ -350,4 +362,75 @@ func rewriteCall(fileSet *token.FileSet, info *types.Info, typeNames types.Quali
 func isPredicate(t types.Type) bool {
 	named, isNamed := t.(*types.Named)
 	return isNamed && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == linqPackagePath && named.Obj().Name() == "Predicate"
+}
+
+// functionDeclarations maps each function of the package, that is no method, to its declaration.
+func functionDeclarations(info *types.Info, files []*ast.File) map[*types.Func]*ast.FuncDecl {
+	declarations := map[*types.Func]*ast.FuncDecl{}
+
+	for _, file := range files {
+		for _, declaration := range file.Decls {
+			function, isFunction := declaration.(*ast.FuncDecl)
+			if !isFunction || function.Recv != nil || function.Body == nil {
+				continue
+			}
+
+			if object, isFunc := info.Defs[function.Name].(*types.Func); isFunc {
+				declarations[object] = function
+			}
+		}
+	}
+
+	return declarations
+}
+
+// namedFunction reads the name of a function of the package, like Select(summaryOf), as the lambda
+// that its declaration is. It only reads a function of the package, because the generated code
+// has to name its types and the values it captures from the call.
+func namedFunction(info *types.Info, declarations map[*types.Func]*ast.FuncDecl, argument ast.Expr) (*ast.FuncLit, bool) {
+	name, isName := ast.Unparen(argument).(*ast.Ident)
+	if !isName {
+		return nil, false
+	}
+
+	function, isFunction := info.Uses[name].(*types.Func)
+	if !isFunction {
+		return nil, false
+	}
+
+	declaration, found := declarations[function]
+	if !found || declaration.Type.TypeParams != nil {
+		return nil, false
+	}
+
+	return &ast.FuncLit{Type: declaration.Type, Body: declaration.Body}, true
+}
+
+// checkNamesAtTheCall makes sure that the names of the package that a function body uses mean the
+// same thing where the query is built, because the captured values are written there. A local
+// variable of the same name would change what the function means.
+func checkNamesAtTheCall(fileSet *token.FileSet, info *types.Info, current *types.Package, lambda *ast.FuncLit, call *ast.CallExpr) error {
+	scope := current.Scope().Innermost(call.Pos())
+
+	var problem error
+
+	ast.Inspect(lambda.Body, func(node ast.Node) bool {
+		identifier, isIdentifier := node.(*ast.Ident)
+		if !isIdentifier || problem != nil {
+			return problem == nil
+		}
+
+		object := info.Uses[identifier]
+		if object == nil || object.Parent() != current.Scope() {
+			return true
+		}
+
+		if _, found := scope.LookupParent(identifier.Name, call.Pos()); found != object {
+			problem = fmt.Errorf("%s: golinq: the function uses %s of the package, but a variable with that name hides it at this call. Rename the variable", fileSet.Position(identifier.Pos()), identifier.Name)
+		}
+
+		return true
+	})
+
+	return problem
 }
