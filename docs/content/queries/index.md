@@ -111,6 +111,7 @@ In the subquery, the column of a single value is called `Value`. A sort that you
 ## What you can use in a lambda
 
 - Comparisons, `&&`, `||`, `!`, arithmetic and string `+`. Dividing integers drops the fraction on both databases, like Go does
+- `*u.Email` reads the value of a pointer field. A NULL is never equal to anything, so write `u.Email != nil && *u.Email == "a"`, as you would to avoid a panic in Go
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower`, `ToUpper`. The first three match `%` and `_` in captured text literally
 - `After`, `Before` and `Equal` of a `time.Time` field, like `u.CreatedAt.After(cutoff)`. `time.Now()` is evaluated by Go when the query is built
 - `slices.Contains(ids, u.ID)` becomes `IN (...)` with one argument per element. An empty slice matches nothing

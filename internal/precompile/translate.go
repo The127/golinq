@@ -144,6 +144,10 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 		return t.field(expr)
 	case *ast.BinaryExpr:
 		return t.binary(expr)
+	case *ast.StarExpr:
+		// *u.Email reads a column that may be NULL, like &u.Email does. SQL needs nothing for it, and
+		// a comparison with NULL is not true, where Go would panic.
+		return t.node(expr.X)
 	case *ast.UnaryExpr:
 		if expr.Op == token.AND {
 			// &p.Right.Total reads a column that may be NULL. The address is how
