@@ -475,6 +475,8 @@ func (r *renderer) render(node Node) (string, error) {
 		return r.renderValue(r.captured[node.Index])
 	case Cast:
 		return r.renderCast(node)
+	case Choice:
+		return r.renderChoice(node)
 	case Not:
 		operand, err := r.render(node.Operand)
 		return "(NOT " + operand + ")", err
@@ -559,6 +561,69 @@ type CastDialect interface {
 	CastToFloat(value string) string
 	// CastToInteger writes the conversion of a number to a whole number that drops the fraction.
 	CastToInteger(value string) string
+}
+
+func (r *renderer) renderChoice(node Choice) (string, error) {
+	var text strings.Builder
+
+	text.WriteString("CASE")
+
+	for _, when := range node.Whens {
+		condition, err := r.render(when.Condition)
+		if err != nil {
+			return "", err
+		}
+
+		result, err := r.choiceResult(when.Result)
+		if err != nil {
+			return "", err
+		}
+
+		text.WriteString(" WHEN " + condition + " THEN " + result)
+	}
+
+	otherwise, err := r.choiceResult(node.Else)
+	if err != nil {
+		return "", err
+	}
+
+	return text.String() + " ELSE " + otherwise + " END", nil
+}
+
+// choiceResult writes a value of a CASE. A number or a bool that is an argument would make PostgreSQL
+// read the whole CASE as text, because it has no other type to go by, so they are written into the SQL.
+func (r *renderer) choiceResult(node Node) (string, error) {
+	var value any
+
+	switch node := node.(type) {
+	case Const:
+		value = node.Value
+	case Param:
+		value = r.captured[node.Index]
+	default:
+		return r.render(node)
+	}
+
+	reflected := reflect.ValueOf(value)
+	if !reflected.IsValid() {
+		return r.render(node)
+	}
+
+	switch reflected.Kind() {
+	case reflect.Bool:
+		return strings.ToUpper(strconv.FormatBool(reflected.Bool())), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(reflected.Int(), 10), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.FormatUint(reflected.Uint(), 10), nil
+	case reflect.Float32, reflect.Float64:
+		number := reflected.Float()
+		if !math.IsNaN(number) && !math.IsInf(number, 0) {
+			return strconv.FormatFloat(number, 'f', -1, 64), nil
+		}
+	}
+
+	return r.render(node)
 }
 
 func (r *renderer) renderCast(node Cast) (string, error) {

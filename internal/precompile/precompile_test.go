@@ -105,6 +105,8 @@ func TestOverlayRejectsUnsupportedLambda(t *testing.T) {
 		"testdata/shadowednamed":  "hides it",
 		"testdata/anyaftertake":   "after Skip or Take",
 		"testdata/badorder":       "Where after Take",
+		"testdata/missingreturn":  "if and switch statements",
+		"testdata/structinif":     "struct",
 	}
 	for directory, want := range tests {
 		t.Run(directory, func(t *testing.T) {
