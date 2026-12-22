@@ -487,9 +487,42 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 		return t.stringCall(expr, stringFunctions[function.Name()])
 	case function.Pkg().Path() == "slices" && function.Name() == "Contains":
 		return t.sliceContains(expr)
+	case function.Pkg().Path() == "time" && timeComparisons[function.Name()] != "" && receiverIsTime(function):
+		return t.timeComparison(expr, timeComparisons[function.Name()])
 	}
 
 	return "", t.errorf(expr, "unsupported call, only some functions of the strings and slices packages are known")
+}
+
+// timeComparisons maps the methods of time.Time that compare two times to their operators.
+var timeComparisons = map[string]string{"After": "OpGreater", "Before": "OpLess", "Equal": "OpEqual"}
+
+func receiverIsTime(function *types.Func) bool {
+	receiver := function.Type().(*types.Signature).Recv()
+	if receiver == nil {
+		return false
+	}
+
+	named, isNamed := types.Unalias(receiver.Type()).(*types.Named)
+
+	return isNamed && named.Obj().Name() == "Time"
+}
+
+// timeComparison reads a.After(b), a.Before(b) and a.Equal(b), where a is the receiver.
+func (t *translator) timeComparison(expr *ast.CallExpr, operator string) (string, error) {
+	selector := expr.Fun.(*ast.SelectorExpr)
+
+	left, err := t.node(selector.X)
+	if err != nil {
+		return "", err
+	}
+
+	right, err := t.node(expr.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%s.Binary{Op: %s.%s, Left: %s, Right: %s}", t.qualifier, t.qualifier, operator, left, right), nil
 }
 
 func (t *translator) stringCall(expr *ast.CallExpr, function string) (string, error) {

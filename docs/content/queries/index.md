@@ -112,6 +112,7 @@ In the subquery, the column of a single value is called `Value`. A sort that you
 
 - Comparisons, `&&`, `||`, `!`, arithmetic and string `+`. Dividing integers drops the fraction on both databases, like Go does
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower`, `ToUpper`. The first three match `%` and `_` in captured text literally
+- `After`, `Before` and `Equal` of a `time.Time` field, like `u.CreatedAt.After(cutoff)`. `time.Now()` is evaluated by Go when the query is built
 - `slices.Contains(ids, u.ID)` becomes `IN (...)` with one argument per element. An empty slice matches nothing
 - `x == nil` becomes `IS NULL`, also when a captured pointer is nil at run time
 - Anything that doesn't use the parameter is evaluated by Go and sent as a query argument
