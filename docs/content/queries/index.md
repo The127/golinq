@@ -145,7 +145,7 @@ Note that SQLite has no row locks, and a query with a lock returns an error ther
 - [Window functions](windows.md), like row numbers, ranks and running totals
 - [JSON in queries](json.md), to read a field inside a JSON column
 - [Bulk operations and your own SQL](bulk.md), with `ExecuteUpdate`, `ExecuteDelete`, `Upsert`, `InsertIgnore` and `FromSQL`
-- [Reusing a condition](predicates.md) with `linq.Predicate`
+- [Reusing a condition, a sort key or a Select](predicates.md), with a function of your package or a `linq.Predicate`
 - [Joins](joins.md) of two or more queries
 - [Grouping](grouping.md) with `GroupBy`
 - [Subqueries](subqueries.md) inside a lambda
