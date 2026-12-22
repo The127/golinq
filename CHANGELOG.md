@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/The127/golinq/compare/v0.3.0...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* queue Upsert and InsertIgnore in a Session ([e472873](https://github.com/The127/golinq/commit/e472873c63b256b49392d4a33a5be3ce89f0537f))
+
 ## [0.3.0](https://github.com/The127/golinq/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
