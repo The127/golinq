@@ -10,3 +10,4 @@ These things don't work yet.
 - `IgnoreQueryFilters` on the outer query doesn't reach a subquery in a lambda. Call it in the subquery
 - A JSON field can't be compared as a whole to a captured value, `ExecuteUpdate` can't change one key inside it, and an index can't be on one key inside it
 - `golinq` analyses `./...` of the current directory, whatever package you pass to `go`
+- Comparing text follows the collation of the column, not only in `linq.Like`. On PostgreSQL and SQLite `u.Name == "ann"` doesn't match `Ann`, and on MySQL with its default collation it does. This goes for `==`, `<` and `OrderBy` too. Use `linq.ILike` to ignore the case on every database, and a binary collation (`HasColumnType("varchar(255) COLLATE utf8mb4_bin")`) to make MySQL case sensitive
