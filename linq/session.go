@@ -80,6 +80,8 @@ type entry struct {
 	navigations map[string]navigationState
 	// links are the keys that an added entity still needs from entities that are added too.
 	links []link
+	// raiseVersion makes SaveChanges update the row although no column changed, to check and raise its version.
+	raiseVersion bool
 }
 
 // entityFacts is what the Session needs to know about the mapping of a type.
@@ -111,6 +113,44 @@ func (s *Session) Attach[T any](entity *T) error {
 // an entity that was added and not saved yet forgets it.
 func (s *Session) Remove[T any](entity *T) error {
 	return s.remove(reflect.ValueOf(entity))
+}
+
+// RaiseVersion makes SaveChanges raise the version of the entity's row by one, also if no column
+// changed. The save only goes through if the row still has the version that the Session read, so
+// it fails if someone changed or removed the row in between, and so does the save of a Session that
+// read the row before. Use it when a change depends on a row that it doesn't write, like a message
+// that may only be added while its author is as you read it. An entity that the Session doesn't
+// track yet is attached first, so its key and version have to be set.
+func (s *Session) RaiseVersion[T any](entity *T) error {
+	return s.raiseVersionOf(reflect.ValueOf(entity))
+}
+
+func (s *Session) raiseVersionOf(pointer reflect.Value) error {
+	facts, err := s.entityOf(pointer)
+	if err != nil {
+		return err
+	}
+
+	if facts.version == nil {
+		return fmt.Errorf("linq: %s has no version field, so there is no version to raise. Mark one with db:\",version\"", facts.entityType.Name())
+	}
+
+	if err := s.attach(pointer); err != nil {
+		return err
+	}
+
+	tracked := s.byPointer[pointer.Interface()]
+
+	switch tracked.state {
+	case stateAdded:
+		return fmt.Errorf("linq: the %s was added and has no row yet, so there is no version to raise", facts.entityType.Name())
+	case stateDeleted:
+		return fmt.Errorf("linq: the %s is removed, so there is no version to raise", facts.entityType.Name())
+	}
+
+	tracked.raiseVersion = true
+
+	return nil
 }
 
 func (s *Session) factsOf(entityType reflect.Type) (entityFacts, error) {
