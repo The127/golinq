@@ -91,6 +91,9 @@ const (
 	FuncHasPrefix
 	FuncHasSuffix
 	FuncToLower
+	// FuncByteLength is len(text) and FuncCharLength is utf8.RuneCountInString(text).
+	FuncByteLength
+	FuncCharLength
 	FuncToUpper
 	FuncLike
 	FuncILike

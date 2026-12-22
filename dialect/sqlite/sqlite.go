@@ -59,6 +59,12 @@ func (Dialect) CastToFloat(value string) string { return "CAST(" + value + " AS 
 // CastToInteger drops the fraction, which SQLite does when it converts.
 func (Dialect) CastToInteger(value string) string { return "CAST(" + value + " AS INTEGER)" }
 
+// ByteLength counts the bytes of a text. LENGTH counts characters, but it counts bytes of a blob.
+func (Dialect) ByteLength(text string) string { return "LENGTH(CAST(" + text + " AS BLOB))" }
+
+// CharLength counts the characters of a text.
+func (Dialect) CharLength(text string) string { return "LENGTH(" + text + ")" }
+
 // Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
 func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {

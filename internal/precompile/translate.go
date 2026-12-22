@@ -536,6 +536,10 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 		return t.subquery(expr, function)
 	}
 
+	if length, isLength, err := t.textLength(expr); isLength {
+		return length, err
+	}
+
 	var function *types.Func
 	if selector, isSelector := expr.Fun.(*ast.SelectorExpr); isSelector {
 		function, _ = t.info.Uses[selector.Sel].(*types.Func)
@@ -588,6 +592,40 @@ func (t *translator) timeComparison(expr *ast.CallExpr, operator string) (string
 	}
 
 	return fmt.Sprintf("%s.Binary{Op: %s.%s, Left: %s, Right: %s}", t.qualifier, t.qualifier, operator, left, right), nil
+}
+
+// textLength reads len(text), which counts bytes, and utf8.RuneCountInString(text), which counts characters.
+func (t *translator) textLength(expr *ast.CallExpr) (string, bool, error) {
+	if len(expr.Args) != 1 {
+		return "", false, nil
+	}
+
+	function := "FuncCharLength"
+
+	switch called := ast.Unparen(expr.Fun).(type) {
+	case *ast.Ident:
+		builtin, isBuiltin := t.info.Uses[called].(*types.Builtin)
+		if !isBuiltin || builtin.Name() != "len" {
+			return "", false, nil
+		}
+
+		function = "FuncByteLength"
+	case *ast.SelectorExpr:
+		used, isFunction := t.info.Uses[called.Sel].(*types.Func)
+		if !isFunction || used.Pkg() == nil || used.Pkg().Path() != "unicode/utf8" || used.Name() != "RuneCountInString" {
+			return "", false, nil
+		}
+	default:
+		return "", false, nil
+	}
+
+	if basic, isBasic := t.info.TypeOf(expr.Args[0]).Underlying().(*types.Basic); !isBasic || basic.Info()&types.IsString == 0 {
+		return "", false, nil
+	}
+
+	call, err := t.stringCall(expr, function)
+
+	return call, true, err
 }
 
 func (t *translator) stringCall(expr *ast.CallExpr, function string) (string, error) {

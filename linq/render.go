@@ -675,6 +675,8 @@ func (r *renderer) renderCall(node Call) (string, error) {
 		}
 
 		return "UPPER(" + operand + ")", err
+	case FuncByteLength, FuncCharLength:
+		return r.renderLength(node)
 	case FuncContains, FuncHasPrefix, FuncHasSuffix:
 		return r.renderLike(node)
 	case FuncLike:
@@ -686,6 +688,31 @@ func (r *renderer) renderCall(node Call) (string, error) {
 	}
 
 	return "", fmt.Errorf("linq: unknown function %d", node.Func)
+}
+
+// LengthDialect is a dialect that counts the bytes and the characters of a text. Go counts bytes in
+// len(text) and characters in utf8.RuneCountInString(text), and databases name them in different ways.
+type LengthDialect interface {
+	ByteLength(text string) string
+	CharLength(text string) string
+}
+
+func (r *renderer) renderLength(node Call) (string, error) {
+	operand, err := r.render(node.Args[0])
+	if err != nil {
+		return "", err
+	}
+
+	dialect, canCount := r.dialect.(LengthDialect)
+	if !canCount {
+		return "", errors.New("linq: this database can't count the length of a text in a lambda")
+	}
+
+	if node.Func == FuncByteLength {
+		return dialect.ByteLength(operand), nil
+	}
+
+	return dialect.CharLength(operand), nil
 }
 
 func (r *renderer) renderLike(node Call) (string, error) {

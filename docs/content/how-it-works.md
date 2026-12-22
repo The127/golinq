@@ -43,6 +43,7 @@ A lambda has a single `return` statement. In it you can use:
 - comparisons, `&&`, `||`, `!`, arithmetic and `+` on strings
 - `*x` for a pointer field
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower` and `ToUpper`
+- `len(text)` for the bytes and `utf8.RuneCountInString(text)` for the characters of a text
 - `After`, `Before` and `Equal` of a `time.Time` field
 - `slices.Contains(ids, u.ID)`, which becomes `IN (...)`
 - `x == nil`, which becomes `IS NULL`

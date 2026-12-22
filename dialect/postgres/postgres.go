@@ -72,6 +72,12 @@ func (Dialect) CastToFloat(value string) string { return "CAST(" + value + " AS 
 // CastToInteger cuts the fraction off first, because PostgreSQL rounds when it converts.
 func (Dialect) CastToInteger(value string) string { return "CAST(TRUNC(" + value + ") AS bigint)" }
 
+// ByteLength counts the bytes of a text.
+func (Dialect) ByteLength(text string) string { return "OCTET_LENGTH(" + text + ")" }
+
+// CharLength counts the characters of a text.
+func (Dialect) CharLength(text string) string { return "CHAR_LENGTH(" + text + ")" }
+
 // UsesXmin says that every row has the system column xmin, which a Session can use as the version.
 func (Dialect) UsesXmin() bool { return true }
 
