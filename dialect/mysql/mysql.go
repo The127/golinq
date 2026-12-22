@@ -73,6 +73,12 @@ func (Dialect) IncomingColumn(quotedColumn string) string { return "VALUES(" + q
 // Average writes AVG of a double, because the AVG of a whole number is a DECIMAL that MySQL cuts to four digits.
 func (Dialect) Average(value string) string { return "AVG(CAST(" + value + " AS DOUBLE))" }
 
+// ByteLength counts the bytes of a text, which LENGTH does in MySQL.
+func (Dialect) ByteLength(text string) string { return "LENGTH(" + text + ")" }
+
+// CharLength counts the characters of a text.
+func (Dialect) CharLength(text string) string { return "CHAR_LENGTH(" + text + ")" }
+
 // LockClause writes FOR UPDATE or FOR SHARE, with NOWAIT or SKIP LOCKED. MySQL has them from version 8.0.1.
 func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
 	clause := " FOR UPDATE"
