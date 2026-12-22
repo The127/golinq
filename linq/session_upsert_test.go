@@ -110,6 +110,8 @@ func TestSessionUpsertRefusesATargetThatNoUniqueIndexHasWhenItIsQueued(t *testin
 
 func TestSessionUpsertRunsAfterTheInsertsAndRollsBackWithThem(t *testing.T) {
 	onEveryDatabaseWithBookmarks(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a SavedInterceptor runs before the batch, and it is refused for an upsert, whose row is filled after the batch")
+
 		// arrange
 		refused := errors.New("refused")
 		db.OnSaved(func(context.Context, *linq.SaveContext) error { return refused })
@@ -134,6 +136,8 @@ func TestSessionUpsertRunsAfterTheInsertsAndRollsBackWithThem(t *testing.T) {
 
 func TestSessionUpsertShowsInTheChangesOfAnInterceptor(t *testing.T) {
 	onEveryDatabaseWithBookmarks(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "a SavedInterceptor runs before the batch, and it is refused for an upsert, whose row is filled after the batch")
+
 		// arrange
 		var kinds []linq.ChangeKind
 

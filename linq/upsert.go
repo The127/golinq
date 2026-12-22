@@ -133,7 +133,7 @@ func (q Query[T]) upsertStatement(row reflect.Value, conflictNames []string, wit
 	generatesKey := facts.generatesKey(row)
 	fromDatabase := facts.leftToDatabase(row, generatesKey)
 
-	insert, args, err := q.db.insertStatement(facts, row, fromDatabase)
+	insert, args, err := q.db.insertStatement(facts, row, fromDatabase, nil)
 	if err != nil {
 		return upsertStatement{}, err
 	}
@@ -280,22 +280,7 @@ func (statement upsertStatement) run(ctx context.Context, executor Executor, db 
 
 // readStoredRow reads the row by the fields of the clash, for a statement that has no RETURNING.
 func (statement upsertStatement) readStoredRow(ctx context.Context, executor Executor, db *DB, target any) error {
-	columns := make([]string, len(statement.facts.entity.Fields))
-	for index, field := range statement.facts.entity.Fields {
-		columns[index] = db.dialect.QuoteIdentifier(field.Column)
-	}
-
-	var (
-		conditions []string
-		arguments  []any
-	)
-
-	for _, field := range statement.conflict {
-		arguments = append(arguments, argumentFor(db.dialect, field.argument(statement.row.Field(field.Index).Interface())))
-		conditions = append(conditions, db.dialect.QuoteIdentifier(field.Column)+" = "+db.dialect.Placeholder(len(arguments)))
-	}
-
-	query := "SELECT " + strings.Join(columns, ", ") + " FROM " + db.dialect.QuoteIdentifier(statement.facts.entity.Table) + " WHERE " + strings.Join(conditions, " AND ")
+	query, arguments := statement.storedRowQuery(db)
 	stored := reflect.New(statement.facts.entityType)
 
 	if err := executor.QueryRowContext(ctx, query, arguments...).Scan(statement.destinations(db, stored.Elem())...); err != nil {
@@ -305,6 +290,25 @@ func (statement upsertStatement) readStoredRow(ctx context.Context, executor Exe
 	reflect.ValueOf(target).Elem().Set(stored.Elem())
 
 	return nil
+}
+
+// storedRowQuery selects the row that the clash fields of the statement find.
+func (statement upsertStatement) storedRowQuery(db *DB) (query string, arguments []any) {
+	columns := make([]string, len(statement.facts.entity.Fields))
+	for index, field := range statement.facts.entity.Fields {
+		columns[index] = db.dialect.QuoteIdentifier(field.Column)
+	}
+
+	var conditions []string
+
+	for _, field := range statement.conflict {
+		arguments = append(arguments, argumentFor(db.dialect, field.argument(statement.row.Field(field.Index).Interface())))
+		conditions = append(conditions, db.dialect.QuoteIdentifier(field.Column)+" = "+db.dialect.Placeholder(len(arguments)))
+	}
+
+	query = "SELECT " + strings.Join(columns, ", ") + " FROM " + db.dialect.QuoteIdentifier(statement.facts.entity.Table) + " WHERE " + strings.Join(conditions, " AND ")
+
+	return query, arguments
 }
 
 // destinations are what the driver scans the columns of the entity into, in the order of its fields.

@@ -12,6 +12,8 @@ type queuedUpsert struct {
 	kind  ChangeKind
 	table string
 	row   any
+	// build makes the statement from the row as it is now.
+	build func() (upsertStatement, error)
 	run   operation
 }
 
@@ -57,7 +59,7 @@ func (s *Session) queueUpsert[T any](row *T, withUpdate bool) error {
 		return err
 	}
 
-	queued := &queuedUpsert{kind: ChangeInsertIgnore, table: statement.facts.entity.Table, row: row}
+	queued := &queuedUpsert{kind: ChangeInsertIgnore, table: statement.facts.entity.Table, row: row, build: build}
 	if withUpdate {
 		queued.kind = ChangeUpsert
 	}
@@ -75,15 +77,20 @@ func (s *Session) queueUpsert[T any](row *T, withUpdate bool) error {
 			return applied{}, err
 		}
 
-		return applied{
-			undo: func() { target.Set(previous) },
-			settle: func() {
-				s.upserts = slices.DeleteFunc(s.upserts, func(other *queuedUpsert) bool { return other == queued })
-			},
-		}, nil
+		return queued.applied(s, target, previous), nil
 	}
 
 	s.upserts = append(s.upserts, queued)
 
 	return nil
+}
+
+// applied says how to undo the upsert if the save fails later, and how to forget it once the save is done.
+func (queued *queuedUpsert) applied(s *Session, target, previous reflect.Value) applied {
+	return applied{
+		undo: func() { target.Set(previous) },
+		settle: func() {
+			s.upserts = slices.DeleteFunc(s.upserts, func(other *queuedUpsert) bool { return other == queued })
+		},
+	}
 }

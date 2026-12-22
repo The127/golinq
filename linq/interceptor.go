@@ -98,7 +98,8 @@ type SaveContext struct {
 	// entities, and Add and Remove more of them.
 	Session *Session
 	// Tx is the transaction, for SavedInterceptor, so it can run more statements.
-	// It is nil for the other phases.
+	// It is nil for the other phases. On a database that sends a batch, like rqlite, a statement
+	// joins the batch, so a query and the counts of a result return an error.
 	Tx Executor
 	// Changes are the entities to write, or that were written. For a
 	// SavingInterceptor they are the ones that it has not seen yet in this SaveChanges.

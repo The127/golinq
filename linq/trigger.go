@@ -223,6 +223,17 @@ func (registry *triggerRegistry) Saved(ctx context.Context, save *SaveContext) e
 	return nil
 }
 
+// savesNothingFor tells whether no After trigger runs for these changes.
+func (registry *triggerRegistry) savesNothingFor(changes []Change) bool {
+	for _, change := range changes {
+		if set, found := registry.setOf(change); found && len(set.after[change.Kind]) > 0 {
+			return false
+		}
+	}
+
+	return true
+}
+
 // Committed runs the triggers that follow the commit.
 func (registry *triggerRegistry) Committed(ctx context.Context, save *SaveContext) {
 	for _, change := range save.Changes {

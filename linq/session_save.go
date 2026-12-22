@@ -43,6 +43,8 @@ type pendingOperation struct {
 	kind  ChangeKind
 	entry *entry
 	run   operation
+	// waitsForParents is an update that only writes the keys of parents that are inserted in the same SaveChanges.
+	waitsForParents bool
 	// upsert is set instead of entry for an Upsert or InsertIgnore.
 	upsert *queuedUpsert
 }
@@ -87,6 +89,10 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return nil
 	}
 
+	if batch, sendsBatch := s.db.dialect.(BatchDialect); sendsBatch {
+		return s.saveInBatch(ctx, batch, interceptors, operations, restoreSession)
+	}
+
 	unit, err := s.db.begin(ctx, true)
 	if err != nil {
 		return err
@@ -129,6 +135,13 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 		return err
 	}
 
+	s.settleSave(ctx, interceptors, changes, applications, undoAll, restoreSession)
+
+	return nil
+}
+
+// settleSave makes the Session see the entities as saved, once the database has committed them.
+func (s *Session) settleSave(ctx context.Context, interceptors *interceptors, changes []Change, applications []applied, undoAll, restoreSession func()) {
 	for _, application := range applications {
 		application.settle()
 	}
@@ -144,8 +157,6 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 			interceptor.Committed(ctx, &SaveContext{Session: s, Changes: changes})
 		}
 	})
-
-	return nil
 }
 
 func rollback(tx *sql.Tx) error {
@@ -178,12 +189,13 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 				return nil, err
 			}
 
-			if update == nil && tracked.waitsForParent() {
+			waits := update == nil && tracked.waitsForParent()
+			if waits {
 				update = s.updateAfterParents(tracked)
 			}
 
 			if update != nil {
-				updates = append(updates, pendingOperation{kind: ChangeUpdate, entry: tracked, run: update})
+				updates = append(updates, pendingOperation{kind: ChangeUpdate, entry: tracked, run: update, waitsForParents: waits})
 			}
 		}
 	}
@@ -211,7 +223,7 @@ func (s *Session) insertOf(tracked *entry) operation {
 		generatesKey := facts.generatesKey(row)
 		fromDatabase := facts.leftToDatabase(row, generatesKey)
 
-		statement, arguments, err := s.db.insertStatement(facts, row, fromDatabase)
+		statement, arguments, err := s.db.insertStatement(facts, row, fromDatabase, nil)
 		if err != nil {
 			return applied{}, err
 		}
@@ -221,42 +233,49 @@ func (s *Session) insertOf(tracked *entry) operation {
 			return applied{}, s.db.translate(err, facts.entity.Table)
 		}
 
-		previous := make([]reflect.Value, len(fromDatabase))
-		for position, field := range fromDatabase {
-			previous[position] = copyOfValue(row.Field(field.Index))
-			row.Field(field.Index).Set(given[position])
-		}
+		return s.insertedAs(tracked, fromDatabase, given), nil
+	}
+}
 
-		var previousVersion reflect.Value
+// insertedAs puts the values that the database gave into the entity, and starts its version at 1.
+func (s *Session) insertedAs(tracked *entry, fromDatabase []FieldMap, given []reflect.Value) applied {
+	facts, row := tracked.facts, tracked.pointer.Elem()
 
-		if facts.version != nil && !facts.version.Xmin {
-			previousVersion = copyOfValue(row.Field(facts.version.Index))
-			row.Field(facts.version.Index).Set(integerValue(row.Field(facts.version.Index).Type(), 1))
-		}
+	previous := make([]reflect.Value, len(fromDatabase))
+	for position, field := range fromDatabase {
+		previous[position] = copyOfValue(row.Field(field.Index))
+		row.Field(field.Index).Set(given[position])
+	}
 
-		return applied{
-			undo: func() {
-				for position, field := range fromDatabase {
-					row.Field(field.Index).Set(previous[position])
-				}
+	var previousVersion reflect.Value
 
-				if facts.version != nil && !facts.version.Xmin {
-					row.Field(facts.version.Index).Set(previousVersion)
-				}
-			},
-			settle: func() {
-				tracked.links = nil
-				tracked.state = stateUnchanged
-				tracked.original = facts.snapshot(tracked.pointer)
-				s.byIdentity[identity{facts.entityType, facts.keyOf(tracked.pointer)}] = tracked
-			},
-		}, nil
+	if facts.version != nil && !facts.version.Xmin {
+		previousVersion = copyOfValue(row.Field(facts.version.Index))
+		row.Field(facts.version.Index).Set(integerValue(row.Field(facts.version.Index).Type(), 1))
+	}
+
+	return applied{
+		undo: func() {
+			for position, field := range fromDatabase {
+				row.Field(field.Index).Set(previous[position])
+			}
+
+			if facts.version != nil && !facts.version.Xmin {
+				row.Field(facts.version.Index).Set(previousVersion)
+			}
+		},
+		settle: func() {
+			tracked.links = nil
+			tracked.state = stateUnchanged
+			tracked.original = facts.snapshot(tracked.pointer)
+			s.byIdentity[identity{facts.entityType, facts.keyOf(tracked.pointer)}] = tracked
+		},
 	}
 }
 
 // insertStatement writes the INSERT of a row, without the fields that the database gives a value.
-// A version field starts at 1.
-func (db *DB) insertStatement(facts entityFacts, row reflect.Value, fromDatabase []FieldMap) (string, []any, error) {
+// A version field starts at 1. A field in substitutions gets that SQL and no argument.
+func (db *DB) insertStatement(facts entityFacts, row reflect.Value, fromDatabase []FieldMap, substitutions map[string]string) (string, []any, error) {
 	var (
 		columns, placeholders []string
 		arguments             []any
@@ -267,12 +286,19 @@ func (db *DB) insertStatement(facts entityFacts, row reflect.Value, fromDatabase
 			continue
 		}
 
+		columns = append(columns, db.dialect.QuoteIdentifier(field.Column))
+
+		if substitute, found := substitutions[field.Name]; found {
+			placeholders = append(placeholders, substitute)
+
+			continue
+		}
+
 		value := field.argument(row.Field(field.Index).Interface())
 		if facts.isVersion(field) {
 			value = integerValue(row.Field(field.Index).Type(), 1).Interface()
 		}
 
-		columns = append(columns, db.dialect.QuoteIdentifier(field.Column))
 		arguments = append(arguments, value)
 		placeholders = append(placeholders, db.dialect.Placeholder(len(arguments)))
 	}
@@ -313,13 +339,7 @@ func (s *Session) runInsert(ctx context.Context, tx *sql.Tx, facts entityFacts, 
 		return nil, err
 	}
 
-	given := make([]reflect.Value, len(fromDatabase))
-	destinations := make([]any, len(fromDatabase))
-
-	for position, field := range fromDatabase {
-		given[position] = reflect.New(facts.entityType.Field(field.Index).Type)
-		destinations[position] = fromDatabase[position].destination(destinationFor(s.db.dialect, given[position].Interface()))
-	}
+	given, destinations := s.givenValues(facts, fromDatabase)
 
 	if returning, canReturn := s.db.dialect.(returningDialect); canReturn {
 		columns := make([]string, len(fromDatabase))
@@ -393,6 +413,19 @@ func (s *Session) runInsertAndReadBack(ctx context.Context, tx *sql.Tx, facts en
 	return tx.QueryRowContext(ctx, query, argumentFor(s.db.dialect, key)).Scan(destinations...)
 }
 
+// givenValues makes a value for each field that the database gives, and what to scan the answer into.
+func (s *Session) givenValues(facts entityFacts, fromDatabase []FieldMap) (given []reflect.Value, destinations []any) {
+	given = make([]reflect.Value, len(fromDatabase))
+	destinations = make([]any, len(fromDatabase))
+
+	for position, field := range fromDatabase {
+		given[position] = reflect.New(facts.entityType.Field(field.Index).Type)
+		destinations[position] = field.destination(destinationFor(s.db.dialect, given[position].Interface()))
+	}
+
+	return given, destinations
+}
+
 func elementsOf(pointers []reflect.Value) []reflect.Value {
 	elements := make([]reflect.Value, len(pointers))
 	for position, pointer := range pointers {
@@ -404,41 +437,12 @@ func elementsOf(pointers []reflect.Value) []reflect.Value {
 
 // updateOf returns nil if nothing changed.
 func (s *Session) updateOf(tracked *entry) (operation, error) {
-	facts, row := tracked.facts, tracked.pointer.Elem()
-	originalKey := tracked.original[facts.position(facts.key.Name)]
+	facts := tracked.facts
 
-	if !reflect.DeepEqual(row.Field(facts.key.Index).Interface(), originalKey) {
-		return nil, fmt.Errorf("linq: the key %s of %s changed, and a Session can't update a key. Remove the entity and add a new one", facts.key.Name, facts.entityType.Name())
+	statement, arguments, newVersion, err := s.updateStatement(tracked, nil)
+	if err != nil || statement == "" {
+		return nil, err
 	}
-
-	var (
-		assignments []string
-		arguments   []any
-	)
-
-	for position, field := range facts.entity.Fields {
-		if field.Name == facts.key.Name || facts.isVersion(field) || !field.changed(row.Field(field.Index), tracked.original[position]) {
-			continue
-		}
-
-		arguments = append(arguments, field.argument(row.Field(field.Index).Interface()))
-		assignments = append(assignments, s.db.dialect.QuoteIdentifier(field.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
-	}
-
-	if len(assignments) == 0 {
-		return nil, nil //nolint:nilnil // nothing changed, so there is nothing to run
-	}
-
-	var newVersion reflect.Value
-
-	if facts.version != nil && !facts.version.Xmin {
-		newVersion = integerValue(row.Field(facts.version.Index).Type(), integerOf(reflect.ValueOf(tracked.original[facts.position(facts.version.Name)]))+1)
-		arguments = append(arguments, newVersion.Interface())
-		assignments = append(assignments, s.db.dialect.QuoteIdentifier(facts.version.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
-	}
-
-	where, arguments := s.rowCondition(tracked, arguments)
-	statement := "UPDATE " + s.db.dialect.QuoteIdentifier(facts.entity.Table) + " SET " + strings.Join(assignments, ", ") + " WHERE " + where
 
 	return func(ctx context.Context, tx *sql.Tx) (applied, error) {
 		if facts.version != nil && facts.version.Xmin {
@@ -450,22 +454,71 @@ func (s *Session) updateOf(tracked *entry) (operation, error) {
 			return applied{}, err
 		}
 
-		var previousVersion reflect.Value
+		return s.updatedAs(tracked, newVersion), nil
+	}, nil
+}
 
-		if facts.version != nil {
-			previousVersion = copyOfValue(row.Field(facts.version.Index))
-			row.Field(facts.version.Index).Set(newVersion)
+// updatedAs puts the new version into the entity.
+func (s *Session) updatedAs(tracked *entry, newVersion reflect.Value) applied {
+	facts, row := tracked.facts, tracked.pointer.Elem()
+
+	var previousVersion reflect.Value
+
+	if facts.version != nil {
+		previousVersion = copyOfValue(row.Field(facts.version.Index))
+		row.Field(facts.version.Index).Set(newVersion)
+	}
+
+	return applied{
+		undo: func() {
+			if facts.version != nil {
+				row.Field(facts.version.Index).Set(previousVersion)
+			}
+		},
+		settle: func() { tracked.original = facts.snapshot(tracked.pointer) },
+	}
+}
+
+// updateStatement writes the UPDATE of what changed, and the version that the row has afterwards. The
+// statement is empty if nothing changed. A field in substitutions is written with that SQL, changed or not.
+func (s *Session) updateStatement(tracked *entry, substitutions map[string]string) (statement string, arguments []any, newVersion reflect.Value, err error) {
+	facts, row := tracked.facts, tracked.pointer.Elem()
+	originalKey := tracked.original[facts.position(facts.key.Name)]
+
+	if !reflect.DeepEqual(row.Field(facts.key.Index).Interface(), originalKey) {
+		return "", nil, reflect.Value{}, fmt.Errorf("linq: the key %s of %s changed, and a Session can't update a key. Remove the entity and add a new one", facts.key.Name, facts.entityType.Name())
+	}
+
+	var assignments []string
+
+	for position, field := range facts.entity.Fields {
+		if substitute, found := substitutions[field.Name]; found {
+			assignments = append(assignments, s.db.dialect.QuoteIdentifier(field.Column)+" = "+substitute)
+
+			continue
 		}
 
-		return applied{
-			undo: func() {
-				if facts.version != nil {
-					row.Field(facts.version.Index).Set(previousVersion)
-				}
-			},
-			settle: func() { tracked.original = facts.snapshot(tracked.pointer) },
-		}, nil
-	}, nil
+		if field.Name == facts.key.Name || facts.isVersion(field) || !field.changed(row.Field(field.Index), tracked.original[position]) {
+			continue
+		}
+
+		arguments = append(arguments, field.argument(row.Field(field.Index).Interface()))
+		assignments = append(assignments, s.db.dialect.QuoteIdentifier(field.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
+	}
+
+	if len(assignments) == 0 {
+		return "", nil, reflect.Value{}, nil
+	}
+
+	if facts.version != nil && !facts.version.Xmin {
+		newVersion = integerValue(row.Field(facts.version.Index).Type(), integerOf(reflect.ValueOf(tracked.original[facts.position(facts.version.Name)]))+1)
+		arguments = append(arguments, newVersion.Interface())
+		assignments = append(assignments, s.db.dialect.QuoteIdentifier(facts.version.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
+	}
+
+	where, arguments := s.rowCondition(tracked, arguments)
+
+	return "UPDATE " + s.db.dialect.QuoteIdentifier(facts.entity.Table) + " SET " + strings.Join(assignments, ", ") + " WHERE " + where, arguments, newVersion, nil
 }
 
 func (s *Session) deleteOf(tracked *entry) operation {

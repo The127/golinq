@@ -1,6 +1,6 @@
 # Databases
 
-golinq supports PostgreSQL, MySQL and SQLite. You pick one when you open the database:
+golinq supports PostgreSQL, MySQL, SQLite and rqlite. You pick one when you open the database:
 
 ```go
 import (
@@ -64,6 +64,36 @@ SQLite does less than the other two. Note these limits:
 - `WithIsolation` and `ReadOnly` have no effect on the database.
 - A unique violation names the columns and not the constraint. golinq finds the constraint of your model by its columns, so an error you chose with `WithError` still comes back. A foreign key violation doesn't say which key failed, so `WithError` on a reference has no effect.
 - A UUID is stored as text, and the types `bool`, `time.Time` and JSON as the types SQLite has for them.
+
+## rqlite
+
+[rqlite](https://rqlite.io) is SQLite behind an HTTP API, and it can run as a cluster. golinq has a driver for it, because the usual driver's transactions do nothing. Import the dialect, and the driver registers itself:
+
+```go
+import (
+	"database/sql"
+
+	"github.com/The127/golinq/dialect/rqlite"
+	"github.com/The127/golinq/linq"
+)
+
+conn, err := sql.Open("rqlite", "http://localhost:4001")
+db := linq.Open(conn, rqlite.Dialect{})
+```
+
+A user and password in the address are sent as basic authentication. To choose the `http.Client`, use `sql.OpenDB(connector.WithClient(client))` with the connector from `rqlite.NewConnector`. Start rqlite with `-fk`, because it checks foreign keys only then.
+
+rqlite writes the SQL of SQLite, so the limits of [SQLite](#sqlite) apply. Note these differences:
+
+- Reads ask the leader of the cluster, so a read sees your write before it.
+- rqlite can't keep a transaction open between two statements. `db.Transaction` returns `rqlite.ErrTransactionsNotSupported`.
+- `SaveChanges` works. It collects its statements and sends them in one request, and rqlite runs them as one transaction, so all of them are written or none. A row that someone changed or deleted gives an `ErrConcurrencyConflict`, like on the other databases.
+- rqlite tells a generated key only after it ran the batch. A new child gets the key of its new parent inside the batch, so [relationships](sessions.md#relationships) work. A `SavedInterceptor` or an After trigger runs before the batch is sent, so it can't see a key or a version that the database gives. If a save needs that, `SaveChanges` returns an error. Give the entity its key before `Add`. The statements that such a hook runs with `Tx` join the batch, and reading with `Tx` returns an error. So does `LastInsertId` and `RowsAffected` of the result of a statement, because it has not run yet.
+- `Session.Upsert` and `Session.InsertIgnore` run in the batch, and the row they were given holds the stored row after `SaveChanges`. A `SavedInterceptor` can't run in a save with one, for the reason above. The row of an upsert is read when the batch is made, so it can't hold a key that an insert of the same save gets from the database.
+- A parent with a generated key needs a rowid, so its table can't be `WITHOUT ROWID`. The batch uses a temporary table named `linq_rows` and drops it again.
+- A `[]byte` can't be a parameter, because the HTTP interface has no blobs. golinq returns an error and doesn't store text.
+- A time is sent in UTC.
+- Migrations don't work on rqlite yet, because they run in a transaction.
 
 ## What differs
 

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/The127/golinq/dialect/mysql"
 	"github.com/The127/golinq/dialect/postgres"
+	"github.com/The127/golinq/dialect/rqlite"
 	"github.com/The127/golinq/dialect/sqlite"
 	"github.com/The127/golinq/internal/dbtest"
 	"github.com/The127/golinq/linq"
@@ -88,7 +90,11 @@ var sessionSchemas = map[string][]string{
 	},
 }
 
-var sessionDialects = map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}, "sqlite": sqlite.Dialect{}}
+var sessionDialects = map[string]linq.Dialect{"postgres": postgres.Dialect{}, "mysql": mysql.Dialect{}, "sqlite": sqlite.Dialect{}, "rqlite": rqlite.Dialect{}}
+
+// providers are the databases of dbtest, and rqlite. The tests of migrations and of the command don't
+// run on rqlite yet, because rqlite can't run a migration as a transaction.
+var providers = append(slices.Clone(dbtest.Providers), "rqlite")
 
 // randomUUID is a version 4 UUID as text, for the default of a UUID column.
 const randomUUID = `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`
@@ -104,6 +110,8 @@ func init() {
 	for _, statement := range sessionSchemas["postgres"] {
 		sessionSchemas["sqlite"] = append(sessionSchemas["sqlite"], replacements.Replace(statement))
 	}
+
+	sessionSchemas["rqlite"] = sessionSchemas["sqlite"]
 }
 
 // onEveryDatabase runs the test against each configured database, with two
@@ -111,7 +119,7 @@ func init() {
 func onEveryDatabase(t *testing.T, test func(t *testing.T, db *linq.DB, conn *sql.DB)) {
 	t.Helper()
 
-	for _, provider := range dbtest.Providers {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			conn := dbtest.Isolated(t, provider, "linq_session").Open(t)
 
@@ -1045,7 +1053,16 @@ func TestAKeyWithADefaultIsGivenByTheDatabase(t *testing.T) {
 func skipOnSQLite(t *testing.T, reason string) {
 	t.Helper()
 
-	if strings.Contains(t.Name(), "/sqlite") {
+	if strings.Contains(t.Name(), "/sqlite") || strings.Contains(t.Name(), "/rqlite") {
 		t.Skip("SQLite: " + reason)
+	}
+}
+
+// skipOnRqlite skips the test on rqlite, which runs a save as one batch and can't keep a transaction open.
+func skipOnRqlite(t *testing.T, reason string) {
+	t.Helper()
+
+	if strings.Contains(t.Name(), "/rqlite") {
+		t.Skip("rqlite: " + reason)
 	}
 }
