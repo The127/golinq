@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ func (q Query[T]) ExecuteDelete(ctx context.Context) (int64, error) {
 //		ExecuteUpdate(ctx, func(a Account) Account { return Account{Balance: a.Balance * 2, Note: "reviewed"} })
 //
 // The key can't be set. Like ExecuteDelete, it doesn't load the rows, so a
-// Session doesn't know about the change and a version field isn't raised.
+// Session doesn't know about the change. A version field goes up by one, unless the function sets it.
 func (q Query[T]) ExecuteUpdate(ctx context.Context, _ func(T) T) (int64, error) {
 	set := q.nextLambda()
 
@@ -186,7 +187,36 @@ func (r *renderer) assignments(entity *EntityMap, set bound, method string) (str
 		items[index] = r.quote(field.Column) + " = " + value
 	}
 
-	return strings.Join(items, ", "), nil
+	raised, err := r.versionRaise(entity, projection, set)
+	if err != nil {
+		return "", err
+	}
+
+	return strings.Join(append(items, raised...), ", "), nil
+}
+
+// versionRaise writes the assignment that raises the version of the row, unless the function sets
+// it. Without it, a Session that read the row before would save over the change without a conflict.
+// PostgreSQL keeps an xmin version itself.
+func (r *renderer) versionRaise(entity *EntityMap, projection Projection, set bound) ([]string, error) {
+	for _, field := range entity.Fields {
+		if !field.Version || field.Xmin || slices.ContainsFunc(projection.Items, func(item ProjectionItem) bool { return item.Field == field.Name }) {
+			continue
+		}
+
+		raised, err := r.renderBody(bound{
+			body:    Binary{Op: OpAdd, Left: Field{Name: field.Name}, Right: Const{Value: 1}},
+			args:    set.args,
+			rowType: set.rowType,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		return []string{r.quote(field.Column) + " = " + raised}, nil
+	}
+
+	return nil, nil
 }
 
 // assignedValue writes the value that a field is set to. A JSON field gets the JSON text of a

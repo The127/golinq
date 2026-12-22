@@ -18,7 +18,8 @@ Both return the number of rows that changed. `ExecuteUpdate` takes a struct lite
 
 Note these limits:
 
-- The rows aren't loaded. A session doesn't know about the change, interceptors and triggers don't run, and a version field isn't raised.
+- The rows aren't loaded. A session doesn't know about the change, and interceptors and triggers don't run.
+- A version field goes up by one, unless the function sets it. A session that read the row before gets a conflict on its next save.
 - [Query filters](../mapping.md) apply, so a soft deleted row isn't touched. Call `IgnoreQueryFilters()` to reach it.
 - A query with `Skip`, `Take`, a join, `GroupBy`, `Select` or `FromSQL` can't be used. A condition can use a subquery, like `a.Orders.Any()`.
 - `ExecuteUpdate` can't set the key. It sets a JSON field to a value that you pass in, like a struct, a slice or a nil pointer. It replaces the whole document, so to change one key, read the row, change it and save it with a [session](../sessions.md).
@@ -60,7 +61,7 @@ err = session.SaveChanges(ctx)
 
 Note these limits:
 
-- Like `ExecuteUpdate`, a session doesn't track the row, and a version field isn't raised for you. Write `existing.Version + 1` to raise it. A row that a session tracks stays as it was loaded.
+- Like `ExecuteUpdate`, a session doesn't track the row. A version field goes up by one, unless the update sets it, so a session that read the row before gets a conflict on its next save. A row that a session tracks stays as it was loaded.
 - The update can't set a field that finds the clash.
 - The query can't have `Where`, `Select` or a join.
 - MySQL has no conflict target. It reacts to every unique key of the table, and golinq only checks that the first function names a unique index. The row that comes back is found by the fields of the first function.
