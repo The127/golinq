@@ -43,6 +43,8 @@ type pendingOperation struct {
 	kind  ChangeKind
 	entry *entry
 	run   operation
+	// upsert is set instead of entry for an Upsert or InsertIgnore.
+	upsert *queuedUpsert
 }
 
 // copyOfValue copies a field, so it can be put back later.
@@ -55,8 +57,9 @@ func copyOfValue(field reflect.Value) reflect.Value {
 
 // SaveChanges writes what you added, changed and removed since the last call, in
 // one transaction. It inserts the added entities in the order you added them,
-// then updates the changed ones, then deletes the removed ones. An update writes
-// only the columns that changed.
+// then runs the Upsert and InsertIgnore calls in their order, then updates the
+// changed entities, then deletes the removed ones. An update writes only the
+// columns that changed.
 //
 // If an update or a delete matches no row, because someone else deleted it, or
 // changed it and the entity has a version, SaveChanges rolls everything back and
@@ -168,7 +171,7 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 			added = append(added, tracked)
 		case stateDeleted:
 			// Later entities may depend on earlier ones, so delete in reverse.
-			deletes = append([]pendingOperation{{ChangeDelete, tracked, s.deleteOf(tracked)}}, deletes...)
+			deletes = append([]pendingOperation{{kind: ChangeDelete, entry: tracked, run: s.deleteOf(tracked)}}, deletes...)
 		case stateUnchanged:
 			update, err := s.updateOf(tracked)
 			if err != nil {
@@ -180,13 +183,17 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 			}
 
 			if update != nil {
-				updates = append(updates, pendingOperation{ChangeUpdate, tracked, update})
+				updates = append(updates, pendingOperation{kind: ChangeUpdate, entry: tracked, run: update})
 			}
 		}
 	}
 
 	for _, tracked := range insertOrder(added) {
-		inserts = append(inserts, pendingOperation{ChangeInsert, tracked, s.insertOf(tracked)})
+		inserts = append(inserts, pendingOperation{kind: ChangeInsert, entry: tracked, run: s.insertOf(tracked)})
+	}
+
+	for _, queued := range s.upserts {
+		inserts = append(inserts, pendingOperation{kind: queued.kind, run: queued.run, upsert: queued})
 	}
 
 	return append(append(inserts, updates...), deletes...), nil

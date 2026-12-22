@@ -60,8 +60,25 @@ func (set Set[T]) InsertIgnore(ctx context.Context, row *T, _ func(T) any) (int6
 }
 
 func (q Query[T]) upsert(ctx context.Context, row *T, withUpdate bool) (int64, error) {
+	build, err := q.upsertBuilder(row, withUpdate)
+	if err != nil {
+		return 0, err
+	}
+
+	statement, err := build()
+	if err != nil {
+		return 0, err
+	}
+
+	return statement.run(ctx, q.db.executor(), q.db, row)
+}
+
+// upsertBuilder checks the call and takes its functions, and returns what builds the statement. It
+// reads the row when it is called, so a Session can call it in SaveChanges, after the inserts have
+// given their keys.
+func (q Query[T]) upsertBuilder(row *T, withUpdate bool) (func() (upsertStatement, error), error) {
 	if row == nil {
-		return 0, errors.New("linq: Upsert needs a pointer to a row, not nil")
+		return nil, errors.New("linq: Upsert needs a pointer to a row, not nil")
 	}
 
 	var problems []error
@@ -74,19 +91,16 @@ func (q Query[T]) upsert(ctx context.Context, row *T, withUpdate bool) (int64, e
 	}
 
 	if len(problems) > 0 {
-		return 0, errors.Join(problems...)
+		return nil, errors.Join(problems...)
 	}
 
 	if len(q.wheres) > 0 || q.projection != nil || q.derived != nil || len(q.joins) > 0 || q.raw != nil {
-		return 0, errors.New("linq: Upsert and InsertIgnore work on db.Source[T]() itself, without Where, Select or a join")
+		return nil, errors.New("linq: Upsert and InsertIgnore work on db.Source[T]() itself, without Where, Select or a join")
 	}
 
-	statement, err := q.upsertStatement(reflect.ValueOf(row).Elem(), conflict, withUpdate, update)
-	if err != nil {
-		return 0, err
-	}
-
-	return statement.run(ctx, q.db, row)
+	return func() (upsertStatement, error) {
+		return q.upsertStatement(reflect.ValueOf(row).Elem(), conflict, withUpdate, update)
+	}, nil
 }
 
 // upsertStatement is an INSERT with the clause for a clash, and how to read the stored row.
@@ -218,7 +232,7 @@ func (q Query[T]) upsertAssignments(facts entityFacts, dialect UpsertDialect, co
 }
 
 // run runs the statement and writes the stored row into the row that the caller passed.
-func (statement upsertStatement) run(ctx context.Context, db *DB, target any) (int64, error) {
+func (statement upsertStatement) run(ctx context.Context, executor Executor, db *DB, target any) (int64, error) {
 	table := statement.facts.entity.Table
 	arguments := argumentsFor(db.dialect, statement.args)
 
@@ -230,7 +244,7 @@ func (statement upsertStatement) run(ctx context.Context, db *DB, target any) (i
 
 		stored := reflect.New(statement.facts.entityType)
 
-		err := db.executor().QueryRowContext(ctx, statement.text+db.dialect.(returningDialect).Returning(columns...), arguments...).Scan(statement.destinations(db, stored.Elem())...)
+		err := executor.QueryRowContext(ctx, statement.text+db.dialect.(returningDialect).Returning(columns...), arguments...).Scan(statement.destinations(db, stored.Elem())...)
 		if err != nil {
 			return 0, db.translate(err, table)
 		}
@@ -240,7 +254,7 @@ func (statement upsertStatement) run(ctx context.Context, db *DB, target any) (i
 		return 1, nil
 	}
 
-	result, err := db.executor().ExecContext(ctx, statement.text, arguments...)
+	result, err := executor.ExecContext(ctx, statement.text, arguments...)
 	if err != nil {
 		return 0, db.translate(err, table)
 	}
@@ -257,7 +271,7 @@ func (statement upsertStatement) run(ctx context.Context, db *DB, target any) (i
 		written = 1
 	}
 
-	if err := statement.readStoredRow(ctx, db, target); err != nil {
+	if err := statement.readStoredRow(ctx, executor, db, target); err != nil {
 		return 0, err
 	}
 
@@ -265,7 +279,7 @@ func (statement upsertStatement) run(ctx context.Context, db *DB, target any) (i
 }
 
 // readStoredRow reads the row by the fields of the clash, for a statement that has no RETURNING.
-func (statement upsertStatement) readStoredRow(ctx context.Context, db *DB, target any) error {
+func (statement upsertStatement) readStoredRow(ctx context.Context, executor Executor, db *DB, target any) error {
 	columns := make([]string, len(statement.facts.entity.Fields))
 	for index, field := range statement.facts.entity.Fields {
 		columns[index] = db.dialect.QuoteIdentifier(field.Column)
@@ -284,7 +298,7 @@ func (statement upsertStatement) readStoredRow(ctx context.Context, db *DB, targ
 	query := "SELECT " + strings.Join(columns, ", ") + " FROM " + db.dialect.QuoteIdentifier(statement.facts.entity.Table) + " WHERE " + strings.Join(conditions, " AND ")
 	stored := reflect.New(statement.facts.entityType)
 
-	if err := db.executor().QueryRowContext(ctx, query, arguments...).Scan(statement.destinations(db, stored.Elem())...); err != nil {
+	if err := executor.QueryRowContext(ctx, query, arguments...).Scan(statement.destinations(db, stored.Elem())...); err != nil {
 		return db.translate(err, statement.facts.entity.Table)
 	}
 

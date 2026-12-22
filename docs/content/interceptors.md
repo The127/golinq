@@ -49,8 +49,8 @@ Interceptors run in the order that you added them.
 
 `save.Changes` has one `Change` for each entity that is written:
 
-- `Kind` is `ChangeInsert`, `ChangeUpdate` or `ChangeDelete`.
-- `Entity` is the pointer of the entity, and `Table` its table.
+- `Kind` is `ChangeInsert`, `ChangeUpdate`, `ChangeDelete`, `ChangeUpsert` or `ChangeInsertIgnore`.
+- `Entity` is the pointer of the entity, and `Table` its table. For an upsert it is the pointer that you passed.
 - `Old` is a copy of the entity as the session read it, for an update or a delete.
 - `change.Changed("Email")` says whether a field is different from what was read.
 

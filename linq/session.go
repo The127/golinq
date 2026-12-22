@@ -44,6 +44,9 @@ type Session struct {
 	entries    []*entry
 	byIdentity map[identity]*entry
 	byPointer  map[any]*entry
+	// upserts are the Upsert and InsertIgnore calls that SaveChanges has not run yet.
+	upserts []*queuedUpsert
+	pendingLambdas
 }
 
 // NewSession starts a unit of work on the database.
@@ -189,6 +192,7 @@ func (s *Session) captureState() func() {
 	entries := slices.Clone(s.entries)
 	byIdentity := maps.Clone(s.byIdentity)
 	byPointer := maps.Clone(s.byPointer)
+	upserts := slices.Clone(s.upserts)
 	values := make([]entry, len(entries))
 
 	for index, tracked := range entries {
@@ -197,7 +201,7 @@ func (s *Session) captureState() func() {
 	}
 
 	return func() {
-		s.entries, s.byIdentity, s.byPointer = entries, byIdentity, byPointer
+		s.entries, s.byIdentity, s.byPointer, s.upserts = entries, byIdentity, byPointer, upserts
 
 		for index, tracked := range entries {
 			*tracked = values[index]

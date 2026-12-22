@@ -19,6 +19,10 @@ const (
 	ChangeUpdate
 	// ChangeDelete is an entity that was removed.
 	ChangeDelete
+	// ChangeUpsert is a row that Session.Upsert inserts or changes.
+	ChangeUpsert
+	// ChangeInsertIgnore is a row that Session.InsertIgnore inserts, unless it exists.
+	ChangeInsertIgnore
 )
 
 func (kind ChangeKind) String() string {
@@ -29,6 +33,10 @@ func (kind ChangeKind) String() string {
 		return "update"
 	case ChangeDelete:
 		return "delete"
+	case ChangeUpsert:
+		return "upsert"
+	case ChangeInsertIgnore:
+		return "insert ignore"
 	}
 
 	return fmt.Sprintf("ChangeKind(%d)", int(kind))
@@ -39,9 +47,10 @@ type Change struct {
 	Kind ChangeKind
 	// Table is the table of the entity.
 	Table string
-	// Entity is the pointer that the Session tracks, like a *User.
+	// Entity is the pointer that the Session tracks, like a *User. For an upsert it is the pointer
+	// that you passed, which the Session doesn't track.
 	Entity any
-	// Old is a copy of the entity as the Session read it, and nil for an insert.
+	// Old is a copy of the entity as the Session read it, and nil for an insert, an upsert and an insert ignore.
 	// Only the mapped fields are filled. Use it to see what an update changed.
 	Old any
 }
@@ -202,8 +211,9 @@ const maxSavingRounds = 100
 
 // seenChange is a change that a SavingInterceptor was told about.
 type seenChange struct {
-	entry *entry
-	kind  ChangeKind
+	entry  *entry
+	upsert *queuedUpsert
+	kind   ChangeKind
 }
 
 // runSavingInterceptors calls them with the changes that they haven't seen,
@@ -228,7 +238,7 @@ func (s *Session) runSavingInterceptors(ctx context.Context, interceptors []Savi
 		var fresh []pendingOperation
 
 		for _, operation := range operations {
-			key := seenChange{operation.entry, operation.kind}
+			key := seenChange{operation.entry, operation.upsert, operation.kind}
 			if !seen[key] {
 				seen[key] = true
 
@@ -254,6 +264,12 @@ func (s *Session) changesOf(operations []pendingOperation) []Change {
 	changes := make([]Change, len(operations))
 
 	for position, operation := range operations {
+		if operation.upsert != nil {
+			changes[position] = Change{Kind: operation.kind, Table: operation.upsert.table, Entity: operation.upsert.row}
+
+			continue
+		}
+
 		changes[position] = Change{Kind: operation.kind, Table: operation.entry.facts.entity.Table, Entity: operation.entry.pointer.Interface()}
 		if operation.kind != ChangeInsert {
 			changes[position].Old = operation.entry.facts.originalOf(operation.entry).Interface()

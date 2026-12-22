@@ -44,9 +44,23 @@ The second function gets the row that exists and the row that you passed. It ret
 
 When the call returns, your row holds the row as stored, with its key and the values that the database gave it. If the row existed, that is the row of the table and not what you passed, so a key that the database made for your row is the key of the existing one. `Upsert` returns 1, and `InsertIgnore` returns 1 if it inserted the row and 0 if it existed.
 
+If you use a [session](../sessions.md), queue the call and let `SaveChanges` run it in its transaction:
+
+```go
+err := session.Upsert(&tag,
+	func(t Tag) any { return TagName{RepositoryID: t.RepositoryID, Name: t.Name} },
+	func(existing, incoming Tag) Tag {
+		return Tag{ManifestID: incoming.ManifestID, Version: existing.Version + 1}
+	})
+
+err = session.SaveChanges(ctx)
+```
+
+`session.Upsert` and `session.InsertIgnore` take the same functions and return only an error, for a call that is wrong. They write nothing until `SaveChanges`. Then they run after the inserts and before the updates, so a row can refer to an entity that you added. After `SaveChanges`, the row holds the row as stored. If `SaveChanges` fails, the row is as you passed it and the call stays queued. Interceptors see the call as a `ChangeUpsert` or `ChangeInsertIgnore`.
+
 Note these limits:
 
-- Like `ExecuteUpdate`, a session doesn't know about the change, and a version field isn't raised for you. Write `existing.Version + 1` to raise it. A row that a session tracks stays as it was loaded.
+- Like `ExecuteUpdate`, a session doesn't track the row, and a version field isn't raised for you. Write `existing.Version + 1` to raise it. A row that a session tracks stays as it was loaded.
 - The update can't set a field that finds the clash.
 - The query can't have `Where`, `Select` or a join.
 - MySQL has no conflict target. It reacts to every unique key of the table, and golinq only checks that the first function names a unique index. The row that comes back is found by the fields of the first function.
