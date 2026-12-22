@@ -475,7 +475,10 @@ func (s *Session) updatedAs(tracked *entry, newVersion reflect.Value) applied {
 				row.Field(facts.version.Index).Set(previousVersion)
 			}
 		},
-		settle: func() { tracked.original = facts.snapshot(tracked.pointer) },
+		settle: func() {
+			tracked.original = facts.snapshot(tracked.pointer)
+			tracked.raiseVersion = false
+		},
 	}
 }
 
@@ -506,7 +509,13 @@ func (s *Session) updateStatement(tracked *entry, substitutions map[string]strin
 		assignments = append(assignments, s.db.dialect.QuoteIdentifier(field.Column)+" = "+s.db.dialect.Placeholder(len(arguments)))
 	}
 
-	if len(assignments) == 0 {
+	// Any write changes the xmin of a row, so a key set to itself is enough to raise it.
+	if len(assignments) == 0 && tracked.raiseVersion && facts.version.Xmin {
+		quotedKey := s.db.dialect.QuoteIdentifier(facts.key.Column)
+		assignments = append(assignments, quotedKey+" = "+quotedKey)
+	}
+
+	if len(assignments) == 0 && !tracked.raiseVersion {
 		return "", nil, reflect.Value{}, nil
 	}
 

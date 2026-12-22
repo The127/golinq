@@ -150,6 +150,22 @@ for attempt := 0; attempt < 3; attempt++ {
 
 The version is an ordinary `NOT NULL` integer column, so [migrations](migrations.md) create it. A struct can have one version field, and it can't be the key.
 
+### A row that you don't change
+
+Sometimes a save is only right if a row is still as you read it, but the save doesn't change that row. An example is a message that you add only if its author wasn't changed or removed since you read them. Call `RaiseVersion` for that row:
+
+```go
+agent, err := session.Source[Agent]().Find(ctx, id)
+// ...
+err = session.RaiseVersion(agent)
+err = session.Add(&Message{AgentID: agent.ID, Text: text})
+err = session.SaveChanges(ctx)
+```
+
+`SaveChanges` adds the message and raises the version of the agent by one, in the same transaction. If someone changed or removed the agent in between, it returns `ErrConcurrencyConflict` and adds nothing. Note that every other session that read the agent before now fails on its next save too, because the version went up.
+
+`RaiseVersion` returns an error for an entity without a version field, for one that you added and didn't save, and for one that you removed.
+
 ### The xmin of PostgreSQL
 
 On PostgreSQL, you can use the `xmin` of the row as the version, so the table needs no version column. Every row has `xmin`, and PostgreSQL sets it to the transaction that last wrote the row. Mark a `uint32` field with the tag `db:",xmin"`, or call `IsXmin()` on the property:

@@ -291,3 +291,29 @@ func TestIsXminMakesTheFieldTheVersionAndNoColumn(t *testing.T) {
 		t.Errorf("got %+v (%v), want the table with the id only", snapshot, err)
 	}
 }
+
+func TestRaiseVersionChangesXminOfARowThatHasNoOtherChange(t *testing.T) {
+	onPostgresWithMemos(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		added := addMemo(t, db, "a")
+		session := db.NewSession()
+
+		found, err := session.Source[memo]().First(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := session.RaiseVersion(found); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		err = session.SaveChanges(context.Background())
+
+		// assert
+		var stored uint32
+		if scanError := conn.QueryRow(`SELECT xmin::text::bigint FROM memos`).Scan(&stored); scanError != nil || err != nil || found.Rev == added.Rev || found.Rev != stored {
+			t.Errorf("got %v and %v, the entity has %d, the row has %d and it was %d before", err, scanError, found.Rev, stored, added.Rev)
+		}
+	})
+}
