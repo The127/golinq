@@ -97,7 +97,7 @@ func TestOverlayAddsTheImportItNeeds(t *testing.T) {
 
 func TestOverlayRejectsUnsupportedLambda(t *testing.T) {
 	tests := map[string]string{
-		"testdata/unsupported":   "unsupported.go:8:",
+		"testdata/unsupported":   "unsupported.go:12:",
 		"testdata/badsubquery":   "must start with db.Source",
 		"testdata/notliteral":    "pass a function literal",
 		"testdata/badwindow":     "write the whole window in the lambda",
