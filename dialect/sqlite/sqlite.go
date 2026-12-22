@@ -53,6 +53,12 @@ func (Dialect) UpsertClause(conflict, assignments []string, _ string) string {
 // IncomingColumn reads a column of the row that was proposed for insertion.
 func (Dialect) IncomingColumn(quotedColumn string) string { return "excluded." + quotedColumn }
 
+// CastToFloat converts to a real number.
+func (Dialect) CastToFloat(value string) string { return "CAST(" + value + " AS REAL)" }
+
+// CastToInteger drops the fraction, which SQLite does when it converts.
+func (Dialect) CastToInteger(value string) string { return "CAST(" + value + " AS INTEGER)" }
+
 // Paging adds LIMIT -1 when only skip is set, because SQLite has no OFFSET without LIMIT.
 func (Dialect) Paging(take, skip *int) string {
 	if take == nil && skip == nil {

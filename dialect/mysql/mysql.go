@@ -25,6 +25,14 @@ func (Dialect) Placeholder(int) string { return "?" }
 // IntegerDivide uses DIV, because "/" gives a decimal in MySQL.
 func (Dialect) IntegerDivide(left, right string) string { return "(" + left + " DIV " + right + ")" }
 
+// CastToFloat converts to a double.
+func (Dialect) CastToFloat(value string) string { return "CAST(" + value + " AS DOUBLE)" }
+
+// CastToInteger cuts the fraction off first, because MySQL rounds when it converts.
+func (Dialect) CastToInteger(value string) string {
+	return "CAST(TRUNCATE(" + value + ", 0) AS SIGNED)"
+}
+
 // Concat uses CONCAT because "||" means OR in MySQL.
 func (Dialect) Concat(left, right string) string { return "CONCAT(" + left + ", " + right + ")" }
 

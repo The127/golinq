@@ -45,6 +45,7 @@ A lambda has a single `return` statement. In it you can use:
 - `After`, `Before` and `Equal` of a `time.Time` field
 - `slices.Contains(ids, u.ID)`, which becomes `IN (...)`
 - `x == nil`, which becomes `IS NULL`
+- conversions of numbers, like `float64(u.Age)`, and a minus sign
 - [navigation properties](navigation.md) and [subqueries](queries/subqueries.md)
 
 A `Select` returns a struct literal with keyed fields, or a single value.

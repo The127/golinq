@@ -151,6 +151,10 @@ func (t *translator) node(expr ast.Expr) (string, error) {
 			return t.node(expr.X)
 		}
 
+		if expr.Op == token.SUB {
+			return t.negation(expr)
+		}
+
 		if expr.Op != token.NOT {
 			return "", t.errorf(expr, "unsupported operator %s", expr.Op)
 		}
@@ -447,7 +451,63 @@ func (t *translator) binary(expr *ast.BinaryExpr) (string, error) {
 	return fmt.Sprintf("%s.Binary{Op: %s.%s, Left: %s, Right: %s}", t.qualifier, t.qualifier, operator, left, right), nil
 }
 
+// negation reads -x as 0 - x, which needs no node of its own.
+func (t *translator) negation(expr *ast.UnaryExpr) (string, error) {
+	operand, err := t.node(expr.X)
+	if err != nil {
+		return "", err
+	}
+
+	zero := "0"
+	if basic, isBasic := t.info.TypeOf(expr).Underlying().(*types.Basic); isBasic && basic.Info()&types.IsFloat != 0 {
+		zero = "0.0"
+	}
+
+	return fmt.Sprintf("%s.Binary{Op: %s.OpSubtract, Left: %s.Const{Value: %s}, Right: %s}", t.qualifier, t.qualifier, t.qualifier, zero, operand), nil
+}
+
+// conversion reads float64(x), int(x) and the like, where x is a number. A conversion to a type with the same
+// underlying type, like Status(code), is no change in SQL.
+func (t *translator) conversion(expr *ast.CallExpr) (string, bool, error) {
+	if len(expr.Args) != 1 || !t.info.Types[expr.Fun].IsType() {
+		return "", false, nil
+	}
+
+	target, source := t.info.TypeOf(expr), t.info.TypeOf(expr.Args[0])
+	if types.Identical(target.Underlying(), source.Underlying()) {
+		converted, err := t.node(expr.Args[0])
+
+		return converted, true, err
+	}
+
+	targetBasic, isTargetBasic := target.Underlying().(*types.Basic)
+	sourceBasic, isSourceBasic := source.Underlying().(*types.Basic)
+
+	if !isTargetBasic || !isSourceBasic || targetBasic.Info()&types.IsNumeric == 0 || sourceBasic.Info()&types.IsNumeric == 0 {
+		return "", false, nil
+	}
+
+	operand, err := t.node(expr.Args[0])
+	if err != nil {
+		return "", true, err
+	}
+
+	switch {
+	case targetBasic.Info()&types.IsFloat != 0 && sourceBasic.Info()&types.IsFloat != 0,
+		targetBasic.Info()&types.IsInteger != 0 && sourceBasic.Info()&types.IsInteger != 0:
+		return operand, true, nil
+	case targetBasic.Info()&types.IsFloat != 0:
+		return fmt.Sprintf("%s.Cast{Operand: %s, To: %s.CastFloat}", t.qualifier, operand, t.qualifier), true, nil
+	}
+
+	return fmt.Sprintf("%s.Cast{Operand: %s, To: %s.CastInteger}", t.qualifier, operand, t.qualifier), true, nil
+}
+
 func (t *translator) call(expr *ast.CallExpr) (string, error) {
+	if converted, isConversion, err := t.conversion(expr); isConversion {
+		return converted, err
+	}
+
 	if function := t.linqFunction(expr); function != nil {
 		if receiverName(function) == "" && function.Name() == "Like" {
 			return t.stringCall(expr, "FuncLike")

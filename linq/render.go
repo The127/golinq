@@ -473,6 +473,8 @@ func (r *renderer) render(node Node) (string, error) {
 		return r.renderValue(node.Value)
 	case Param:
 		return r.renderValue(r.captured[node.Index])
+	case Cast:
+		return r.renderCast(node)
 	case Not:
 		operand, err := r.render(node.Operand)
 		return "(NOT " + operand + ")", err
@@ -549,6 +551,32 @@ func (r *renderer) renderField(node Field) (string, error) {
 	}
 
 	return r.quote(row.alias) + "." + r.quote(column), nil
+}
+
+// CastDialect is a dialect that converts numbers, which a Cast needs.
+type CastDialect interface {
+	// CastToFloat writes the conversion of a number to a floating point number.
+	CastToFloat(value string) string
+	// CastToInteger writes the conversion of a number to a whole number that drops the fraction.
+	CastToInteger(value string) string
+}
+
+func (r *renderer) renderCast(node Cast) (string, error) {
+	operand, err := r.render(node.Operand)
+	if err != nil {
+		return "", err
+	}
+
+	dialect, canCast := r.dialect.(CastDialect)
+	if !canCast {
+		return "", errors.New("linq: this database can't convert a number in a lambda")
+	}
+
+	if node.To == CastInteger {
+		return dialect.CastToInteger(operand), nil
+	}
+
+	return dialect.CastToFloat(operand), nil
 }
 
 var operatorSQL = map[Operator]string{

@@ -115,6 +115,8 @@ In the subquery, the column of a single value is called `Value`. A sort that you
 - `After`, `Before` and `Equal` of a `time.Time` field, like `u.CreatedAt.After(cutoff)`. `time.Now()` is evaluated by Go when the query is built
 - `slices.Contains(ids, u.ID)` becomes `IN (...)` with one argument per element. An empty slice matches nothing
 - `x == nil` becomes `IS NULL`, also when a captured pointer is nil at run time
+- A conversion of a number, like `float64(u.Age) / 2`, `int(price * 0.9)` or `int64(u.ID)`. Without `float64`, dividing two integers drops the fraction. A conversion to an integer drops the fraction too, like in Go
+- A minus sign in front of a value, like `-u.Age`
 - Anything that doesn't use the parameter is evaluated by Go and sent as a query argument
 
 ## Locking rows
