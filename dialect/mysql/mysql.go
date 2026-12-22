@@ -79,6 +79,11 @@ func (Dialect) ByteLength(text string) string { return "LENGTH(" + text + ")" }
 // CharLength counts the characters of a text.
 func (Dialect) CharLength(text string) string { return "CHAR_LENGTH(" + text + ")" }
 
+// TimePart reads a part of a time as an integer.
+func (Dialect) TimePart(part linq.TimePart, value string) string {
+	return strings.ToUpper(string(part)) + "(" + value + ")"
+}
+
 // LockClause writes FOR UPDATE or FOR SHARE, with NOWAIT or SKIP LOCKED. MySQL has them from version 8.0.1.
 func (Dialect) LockClause(mode linq.LockMode, wait linq.LockWait) string {
 	clause := " FOR UPDATE"

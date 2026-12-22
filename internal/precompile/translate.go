@@ -688,6 +688,8 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 		return t.dialectCall(expr, sqlFunctionPackage(function), function.Name())
 	case function.Pkg().Path() == "strings" && function.Name() == "Replace":
 		return t.replaceCall(expr)
+	case function.Pkg().Path() == "time" && timeParts[function.Name()] != "" && receiverIsTime(function):
+		return t.timePart(expr, timeParts[function.Name()])
 	case function.Pkg().Path() == "math" && function.Name() == "Abs":
 		return t.stringCall(expr, "FuncAbs")
 	case function.Pkg().Path() == "strings" && stringFunctions[function.Name()] != "":
@@ -699,6 +701,21 @@ func (t *translator) call(expr *ast.CallExpr) (string, error) {
 	}
 
 	return "", t.errorf(expr, "unsupported call, only some functions of the strings and slices packages are known")
+}
+
+// timeParts maps the methods of time.Time that read a part of the time to functions of package linq.
+var timeParts = map[string]string{
+	"Year": "FuncYear", "Month": "FuncMonth", "Day": "FuncDay", "Hour": "FuncHour", "Minute": "FuncMinute", "Second": "FuncSecond",
+}
+
+// timePart reads t.Year() and the like, where t is the receiver.
+func (t *translator) timePart(expr *ast.CallExpr, function string) (string, error) {
+	operand, err := t.node(expr.Fun.(*ast.SelectorExpr).X)
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%s.Call{Func: %s.%s, Args: []%s.Node{%s}}", t.qualifier, t.qualifier, function, t.qualifier, operand), nil
 }
 
 // timeComparisons maps the methods of time.Time that compare two times to their operators.
