@@ -38,6 +38,7 @@ var lambdaMethods = map[string]map[string]bool{
 		"Where": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
 		"Select": true, "GroupBy": true, "Include": true, "ThenInclude": true, "SumOf": true, "AvgOf": true, "MinOf": true, "MaxOf": true, "ExecuteUpdate": true, "All": true, "Upsert": true, "InsertIgnore": true,
 	},
+	"Session": {"Upsert": true, "InsertIgnore": true},
 	"Grouped": {
 		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
 	},
