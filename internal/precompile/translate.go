@@ -63,17 +63,7 @@ func newTranslator(fileSet *token.FileSet, info *types.Info, typeNames types.Qua
 
 // translateBody returns the node source and the source of the captured values.
 func (t *translator) translateBody(lambda *ast.FuncLit) (nodeSource, argsSource string, err error) {
-	returned, err := t.returnedExpression(lambda)
-	if err != nil {
-		return "", "", err
-	}
-
-	if literal, isLiteral := returned.(*ast.CompositeLit); isLiteral {
-		nodeSource, err = t.projection(literal)
-	} else {
-		nodeSource, err = t.node(returned)
-	}
-
+	nodeSource, err = t.lambdaNode(lambda, true)
 	if err != nil {
 		return "", "", err
 	}
@@ -86,18 +76,167 @@ func (t *translator) translateBody(lambda *ast.FuncLit) (nodeSource, argsSource 
 	return nodeSource, argsSource, nil
 }
 
-func (t *translator) returnedExpression(lambda *ast.FuncLit) (ast.Expr, error) {
-	if len(lambda.Body.List) == 1 {
-		if returned, isReturn := lambda.Body.List[0].(*ast.ReturnStmt); isReturn {
+// lambdaNode reads a lambda body: one return, or if and switch statements that all end in a return. A single return can be a struct literal if
+// the function is a Select.
+func (t *translator) lambdaNode(lambda *ast.FuncLit, allowStruct bool) (string, error) {
+	statements := lambda.Body.List
+
+	if len(statements) == 1 {
+		if returned, isReturn := statements[0].(*ast.ReturnStmt); isReturn {
 			if len(returned.Results) != 1 {
-				return nil, t.errorf(returned, "a lambda must return exactly one value")
+				return "", t.errorf(returned, "a lambda must return exactly one value")
 			}
 
-			return returned.Results[0], nil
+			if literal, isLiteral := returned.Results[0].(*ast.CompositeLit); isLiteral && allowStruct {
+				return t.projection(literal)
+			}
 		}
 	}
 
-	return nil, t.errorf(lambda, "a lambda body must be a single return statement")
+	return t.blockNode(statements)
+}
+
+// blockNode reads statements that end in a return on every path. An if or a switch becomes a CASE.
+func (t *translator) blockNode(statements []ast.Stmt) (string, error) {
+	if len(statements) == 0 {
+		return "", t.errorf(nil, "every path of a lambda must end in a return")
+	}
+
+	switch first := statements[0].(type) {
+	case *ast.ReturnStmt:
+		if len(first.Results) != 1 {
+			return "", t.errorf(first, "a lambda must return exactly one value")
+		}
+
+		if _, isLiteral := first.Results[0].(*ast.CompositeLit); isLiteral && len(statements) == 1 {
+			return "", t.errorf(first, "an if or a switch returns a value, not a struct. Return a value in each branch and build the struct after, or use one return with the struct")
+		}
+
+		return t.node(first.Results[0])
+	case *ast.IfStmt:
+		return t.ifNode(first, statements[1:])
+	case *ast.SwitchStmt:
+		return t.switchNode(first, statements[1:])
+	}
+
+	return "", t.errorf(statements[0], "a lambda body is one return statement, or if and switch statements that all end in a return")
+}
+
+func (t *translator) caseNode(whens []string, otherwise string) string {
+	return fmt.Sprintf("%s.Choice{Whens: []%s.ChoiceWhen{%s}, Else: %s}", t.qualifier, t.qualifier, strings.Join(whens, ", "), otherwise)
+}
+
+func (t *translator) caseWhen(condition, result string) string {
+	return fmt.Sprintf("{Condition: %s, Result: %s}", condition, result)
+}
+
+// ifNode reads if cond { ... } with or without else. Without else, the statements after it are the else.
+func (t *translator) ifNode(statement *ast.IfStmt, following []ast.Stmt) (string, error) {
+	if statement.Init != nil {
+		return "", t.errorf(statement, "an if of a lambda can't declare a variable in its head")
+	}
+
+	condition, err := t.node(statement.Cond)
+	if err != nil {
+		return "", err
+	}
+
+	result, err := t.blockNode(statement.Body.List)
+	if err != nil {
+		return "", err
+	}
+
+	var otherwise string
+
+	switch branch := statement.Else.(type) {
+	case nil:
+		otherwise, err = t.blockNode(following)
+	case *ast.BlockStmt:
+		otherwise, err = t.blockNode(branch.List)
+	case *ast.IfStmt:
+		otherwise, err = t.blockNode([]ast.Stmt{branch})
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	return t.caseNode([]string{t.caseWhen(condition, result)}, otherwise), nil
+}
+
+// switchNode reads a switch with or without a tag. Each case ends in a return. Without a default, the
+// statements after the switch are the else.
+func (t *translator) switchNode(statement *ast.SwitchStmt, following []ast.Stmt) (string, error) {
+	if statement.Init != nil {
+		return "", t.errorf(statement, "a switch of a lambda can't declare a variable in its head")
+	}
+
+	var (
+		whens     []string
+		otherwise string
+		hasElse   bool
+	)
+
+	for _, statement2 := range statement.Body.List {
+		clause := statement2.(*ast.CaseClause)
+
+		result, err := t.blockNode(clause.Body)
+		if err != nil {
+			return "", err
+		}
+
+		if clause.List == nil {
+			otherwise, hasElse = result, true
+			continue
+		}
+
+		conditions := make([]string, len(clause.List))
+
+		for index, expression := range clause.List {
+			if conditions[index], err = t.switchCondition(statement.Tag, expression); err != nil {
+				return "", err
+			}
+		}
+
+		condition := conditions[0]
+		for _, next := range conditions[1:] {
+			condition = fmt.Sprintf("%s.Binary{Op: %s.OpOr, Left: %s, Right: %s}", t.qualifier, t.qualifier, condition, next)
+		}
+
+		whens = append(whens, t.caseWhen(condition, result))
+	}
+
+	if !hasElse {
+		var err error
+		if otherwise, err = t.blockNode(following); err != nil {
+			return "", err
+		}
+	}
+
+	if len(whens) == 0 {
+		return otherwise, nil
+	}
+
+	return t.caseNode(whens, otherwise), nil
+}
+
+// switchCondition is the condition of one value of a case. With a tag, it is tag == value.
+func (t *translator) switchCondition(tag, expression ast.Expr) (string, error) {
+	if tag == nil {
+		return t.node(expression)
+	}
+
+	left, err := t.node(tag)
+	if err != nil {
+		return "", err
+	}
+
+	right, err := t.node(expression)
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%s.Binary{Op: %s.OpEqual, Left: %s, Right: %s}", t.qualifier, t.qualifier, left, right), nil
 }
 
 func (t *translator) projection(literal *ast.CompositeLit) (string, error) {
@@ -321,12 +460,7 @@ func (t *translator) groupAggregate(call *ast.CallExpr, function *types.Func) (s
 		}
 	}
 
-	returned, err := t.returnedExpression(lambda)
-	if err != nil {
-		return "", err
-	}
-
-	selector, err := t.node(returned)
+	selector, err := t.lambdaNode(lambda, false)
 	if err != nil {
 		return "", err
 	}
@@ -1047,12 +1181,7 @@ func (t *translator) subqueryLambda(expr ast.Expr, source int) (string, error) {
 		}
 	}
 
-	returned, err := t.returnedExpression(literal)
-	if err != nil {
-		return "", err
-	}
-
-	return t.node(returned)
+	return t.lambdaNode(literal, false)
 }
 
 func (t *translator) errorf(at ast.Node, format string, arguments ...any) error {

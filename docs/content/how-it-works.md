@@ -37,7 +37,22 @@ This is also why `minAge` in the example above is a `$1` and not part of the SQL
 
 ## What a lambda may contain
 
-A lambda has a single `return` statement. In it you can use:
+A lambda has a single `return` statement, or `if` and `switch` statements where every branch ends in a `return` with a value. golinq writes the branches as one `CASE`:
+
+```go
+Select(func(u User) string {
+	switch {
+	case u.Age < 18:
+		return "minor"
+	case u.Age < 40:
+		return "adult"
+	}
+
+	return "senior"
+})
+```
+
+A `switch` can have a tag, like `switch u.Name { case "Ann", "Bob": ... }`. Loops, variables and a struct literal inside a branch aren't supported. To build a struct, use one `return` with the struct. In a `return` you can use:
 
 - fields of the parameter, like `u.Age`, and nested fields in a [join](queries/joins.md)
 - comparisons, `&&`, `||`, `!`, arithmetic and `+` on strings
@@ -58,7 +73,7 @@ A `Select` returns a struct literal with keyed fields, or a single value.
 If a lambda has something golinq can't translate, the build fails and says where:
 
 ```
-/home/you/project/bad.go:6:26: golinq: a lambda body must be a single return statement
+/home/you/project/bad.go:6:26: golinq: a lambda body is one return statement, or if and switch statements that all end in a return
 ```
 
 The error comes from `golinq`, not from the compiler. It names the file, the line and the column of the lambda. Fix it and build again.

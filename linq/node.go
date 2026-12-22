@@ -29,6 +29,19 @@ type Const struct{ Value any }
 // into the slice that Expr.Args returns.
 type Param struct{ Index int }
 
+// Choice is the value of the first condition that is true, like a chain of if statements. Else
+// is the value if none is.
+type Choice struct {
+	Whens []ChoiceWhen
+	Else  Node
+}
+
+// ChoiceWhen is one condition of a Choice and its value.
+type ChoiceWhen struct {
+	Condition Node
+	Result    Node
+}
+
 // CastKind is the type that a Cast converts to.
 type CastKind int
 
@@ -329,6 +342,7 @@ func (Param) isNode()       {}
 func (Binary) isNode()      {}
 func (Not) isNode()         {}
 func (Cast) isNode()        {}
+func (Choice) isNode()      {}
 func (InList) isNode()      {}
 func (Subquery) isNode()    {}
 func (Apply) isNode()       {}
