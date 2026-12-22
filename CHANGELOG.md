@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.0](https://github.com/The127/golinq/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* add Single, Last and All to queries and sets ([80a117e](https://github.com/The127/golinq/commit/80a117ed1477d39c50a07ea65d342d80b1b512da))
+* combine queries with Union, Concat, Intersect and Except ([f918d9c](https://github.com/The127/golinq/commit/f918d9c72cc6351dc74c26b38d7697b34bdf963e))
+* compare a time in a lambda with After, Before and Equal ([5ef63f7](https://github.com/The127/golinq/commit/5ef63f774c1f96edf48c1ba923a6e2a4f9ceedff))
+* convert numbers and negate a value in a lambda ([7b61cd7](https://github.com/The127/golinq/commit/7b61cd7c50504a3cd66415db1256bb8610cbb139))
+* count the length of a text in a lambda ([0119d89](https://github.com/The127/golinq/commit/0119d89caa064fadb04603e9f7801086392bd186))
+* insert a row or change the row it clashes with with Upsert ([2acba1c](https://github.com/The127/golinq/commit/2acba1cf605290aa75a2e74276def50d991d4eec))
+* let a subquery ignore the query filter of its entity ([8f5d54b](https://github.com/The127/golinq/commit/8f5d54b70d39d7f0374eeb07a356025da9910b68))
+* lock rows with ForUpdate, ForShare, NoWait and SkipLocked ([2e1b763](https://github.com/The127/golinq/commit/2e1b7635142341d98951925007795d5ac390331c))
+* pass the name of a function where a lambda goes ([e3f92ea](https://github.com/The127/golinq/commit/e3f92ea1faeb8696a594d66320bd99eccf72060e))
+* read a window frame by value or by group with Range and Groups ([59be98a](https://github.com/The127/golinq/commit/59be98a2e206e3aee09c7e75cd21269fdbcb6a30))
+* read the first row of an ordered subquery ([8bcb841](https://github.com/The127/golinq/commit/8bcb841780a5726c7ceb67084ac653e8ef163f0f))
+* read the parts of a time in a lambda ([9a1349f](https://github.com/The127/golinq/commit/9a1349fe7c2a07dd06151951781326b2f7d1674b))
+* read the value of a pointer field with * in a lambda ([7d9a10f](https://github.com/The127/golinq/commit/7d9a10fce6175956df967cd9d28f67718d5d416f))
+* replace text and take the absolute value in a lambda ([f079a25](https://github.com/The127/golinq/commit/f079a25a9602995743f7ac8af398225db487fddb))
+* set a JSON field with ExecuteUpdate ([a2a0468](https://github.com/The127/golinq/commit/a2a0468fed4c1e5fd4547ecc0820d74cef34c64b))
+* sort and page the rows of a subquery ([3885d85](https://github.com/The127/golinq/commit/3885d85b57499761a8017737af86f58b65cd5ae9))
+* use if and switch in a lambda ([1b892c9](https://github.com/The127/golinq/commit/1b892c958bc057fc86d4c252e544e8b197ac71d4))
+* use xmin as the version of a row on PostgreSQL ([e863083](https://github.com/The127/golinq/commit/e863083bb7f0dbb4bdb0ed5978d87b3ebfd62b89))
+
+
+### Bug Fixes
+
+* build the migration tool without the drivers of other databases ([c37b330](https://github.com/The127/golinq/commit/c37b33016ab495053ff70403b14c7f7ac899a85e))
+* escape the wildcards of a column in Contains, HasPrefix and HasSuffix ([38f92dd](https://github.com/The127/golinq/commit/38f92dd2bc8236d4dae6cfc8cba423050c3f5c14))
+* keep the fraction of an average on MySQL ([847d07d](https://github.com/The127/golinq/commit/847d07d2fd2bead6ac3044ee69af49ae8d962bec))
+* refuse a row lock inside a set operation ([0b86f49](https://github.com/The127/golinq/commit/0b86f497c240a96c4893949998e6b72f0848a796))
+
 ## [0.2.0](https://github.com/The127/golinq/compare/v0.1.0...v0.2.0) (2026-12-21)
 
 
