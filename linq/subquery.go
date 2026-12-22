@@ -21,11 +21,11 @@ type Number interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~float32 | ~float64
 }
 
-// Any is true if the subquery has rows.
-func (Query[T]) Any() bool { panic(outsideLambda) }
+// Any is true if the subquery has rows. A function keeps only the rows that match, like a Where before it.
+func (Query[T]) Any(_ ...func(T) bool) bool { panic(outsideLambda) }
 
-// Count is the number of rows of the subquery. It only works inside a query function.
-func (Query[T]) Count() int { panic(outsideLambda) }
+// Count is the number of rows of the subquery, or of the rows that a function keeps. It only works inside a query function.
+func (Query[T]) Count(_ ...func(T) bool) int { panic(outsideLambda) }
 
 // Sum adds up the selected values. Over no rows the result is NULL, so a comparison with it is false.
 func (Query[T]) Sum[V Number](_ func(T) V) V { panic(outsideLambda) }

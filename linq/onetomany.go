@@ -55,11 +55,12 @@ func (many OneToMany[T]) Where[P ~func(T) bool | Predicate[T]](_ P) OneToMany[T]
 // IgnoreQueryFilters leaves out the query filter of the rows, like Query.IgnoreQueryFilters does.
 func (many OneToMany[T]) IgnoreQueryFilters() OneToMany[T] { panic(outsideLambda) }
 
-// Any is true if there is at least one row.
-func (OneToMany[T]) Any() bool { panic(outsideLambda) }
+// Any is true if there is at least one row. A function keeps only the rows that match,
+// so u.Orders.Any(func(o Order) bool { return o.Total > 60 }) is the same as Where(...).Any().
+func (OneToMany[T]) Any(_ ...func(T) bool) bool { panic(outsideLambda) }
 
-// Count is the number of related rows. It only works inside a query function.
-func (OneToMany[T]) Count() int { panic(outsideLambda) }
+// Count is the number of related rows, or of the rows that a function keeps. It only works inside a query function.
+func (OneToMany[T]) Count(_ ...func(T) bool) int { panic(outsideLambda) }
 
 // Sum adds up the selected values. Over no rows the result is NULL, so a comparison with it is false.
 func (OneToMany[T]) Sum[V Number](_ func(T) V) V { panic(outsideLambda) }
