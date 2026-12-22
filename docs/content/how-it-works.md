@@ -42,6 +42,7 @@ A lambda has a single `return` statement. In it you can use:
 - fields of the parameter, like `u.Age`, and nested fields in a [join](queries/joins.md)
 - comparisons, `&&`, `||`, `!`, arithmetic and `+` on strings
 - `strings.Contains`, `HasPrefix`, `HasSuffix`, `ToLower` and `ToUpper`
+- `After`, `Before` and `Equal` of a `time.Time` field
 - `slices.Contains(ids, u.ID)`, which becomes `IN (...)`
 - `x == nil`, which becomes `IS NULL`
 - [navigation properties](navigation.md) and [subqueries](queries/subqueries.md)
