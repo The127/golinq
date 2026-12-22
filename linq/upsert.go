@@ -34,7 +34,8 @@ type UpsertDialect interface {
 //
 // When it returns, row holds the row as stored, with its key and the other values that the
 // database gave it, also if it was the row that existed. It returns how many rows it wrote, which
-// is always one. Like ExecuteUpdate, it doesn't raise a version for you, and a Session doesn't know about it.
+// is always one. Like ExecuteUpdate, it raises a version field by one, unless the update sets it, and a
+// Session doesn't know about it.
 //
 // On MySQL the first function is only checked, because MySQL reacts to every unique key of the
 // table. The update can't set a field of the first function.

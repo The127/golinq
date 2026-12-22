@@ -32,7 +32,7 @@ func (s *Session) WithLambda(body Node, args func() []any) *Session {
 // SaveChanges has run it, row holds the row as stored, with its key and the other values that the
 // database gave it, also if it was the row that existed. If SaveChanges fails, row is as you passed
 // it, and the Session still has the upsert for the next call. The Session doesn't track the row.
-// Like ExecuteUpdate, an upsert doesn't raise a version for you.
+// Like ExecuteUpdate, an upsert raises a version field by one, unless the update sets it.
 func (s *Session) Upsert[T any](row *T, _ func(T) any, _ func(existing, incoming T) T) error {
 	return s.queueUpsert(row, true)
 }
