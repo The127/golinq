@@ -93,13 +93,14 @@ func (t *translator) lambdaNode(lambda *ast.FuncLit, allowStruct bool) (string, 
 		}
 	}
 
-	return t.blockNode(statements)
+	return t.blockNode(statements, lambda.Body)
 }
 
 // blockNode reads statements that end in a return on every path. An if or a switch becomes a CASE.
-func (t *translator) blockNode(statements []ast.Stmt) (string, error) {
+// The enclosing node is where an error points to when there are no statements.
+func (t *translator) blockNode(statements []ast.Stmt, enclosing ast.Node) (string, error) {
 	if len(statements) == 0 {
-		return "", t.errorf(nil, "every path of a lambda must end in a return")
+		return "", t.errorf(enclosing, "every path of a lambda must end in a return")
 	}
 
 	switch first := statements[0].(type) {
@@ -141,7 +142,7 @@ func (t *translator) ifNode(statement *ast.IfStmt, following []ast.Stmt) (string
 		return "", err
 	}
 
-	result, err := t.blockNode(statement.Body.List)
+	result, err := t.blockNode(statement.Body.List, statement.Body)
 	if err != nil {
 		return "", err
 	}
@@ -150,11 +151,11 @@ func (t *translator) ifNode(statement *ast.IfStmt, following []ast.Stmt) (string
 
 	switch branch := statement.Else.(type) {
 	case nil:
-		otherwise, err = t.blockNode(following)
+		otherwise, err = t.blockNode(following, statement)
 	case *ast.BlockStmt:
-		otherwise, err = t.blockNode(branch.List)
+		otherwise, err = t.blockNode(branch.List, branch)
 	case *ast.IfStmt:
-		otherwise, err = t.blockNode([]ast.Stmt{branch})
+		otherwise, err = t.blockNode([]ast.Stmt{branch}, branch)
 	}
 
 	if err != nil {
@@ -180,7 +181,7 @@ func (t *translator) switchNode(statement *ast.SwitchStmt, following []ast.Stmt)
 	for _, statement2 := range statement.Body.List {
 		clause := statement2.(*ast.CaseClause)
 
-		result, err := t.blockNode(clause.Body)
+		result, err := t.blockNode(clause.Body, clause)
 		if err != nil {
 			return "", err
 		}
@@ -208,7 +209,7 @@ func (t *translator) switchNode(statement *ast.SwitchStmt, following []ast.Stmt)
 
 	if !hasElse {
 		var err error
-		if otherwise, err = t.blockNode(following); err != nil {
+		if otherwise, err = t.blockNode(following, statement); err != nil {
 			return "", err
 		}
 	}
