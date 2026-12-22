@@ -12,3 +12,9 @@ keywords = ["://"]
 description = "Connection strings with throwaway passwords, in the docs and the CI services"
 targetRules = ["connection-string-password"]
 paths = ['''^docs/content/.*\.md$''', '''^README\.md$''', '''^\.github/workflows/ci\.yaml$''']
+
+[[allowlists]]
+description = "The throwaway login in the test that checks the login in an rqlite address"
+targetRules = ["connection-string-password"]
+paths = ['''^dialect/rqlite/driver_test\.go$''']
+regexes = ['''ann:secret@''']

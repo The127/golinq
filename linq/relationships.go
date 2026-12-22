@@ -318,7 +318,7 @@ func (tracked *entry) applyLinks() error {
 		if field.Kind() == reflect.Pointer {
 			pointed := reflect.New(field.Type().Elem())
 			if !key.Type().ConvertibleTo(pointed.Elem().Type()) {
-				return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
+				return tracked.cantHold(link)
 			}
 
 			pointed.Elem().Set(key.Convert(pointed.Elem().Type()))
@@ -328,13 +328,35 @@ func (tracked *entry) applyLinks() error {
 		}
 
 		if !key.Type().ConvertibleTo(field.Type()) {
-			return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
+			return tracked.cantHold(link)
 		}
 
 		field.Set(key.Convert(field.Type()))
 	}
 
 	return nil
+}
+
+// checkLinks refuses a foreign key that can't hold the key of its parent, also while the parent has no key yet.
+func (tracked *entry) checkLinks() error {
+	for _, link := range tracked.links {
+		key := link.parent.pointer.Elem().FieldByName(link.principal)
+		target := tracked.pointer.Elem().FieldByName(link.foreign).Type()
+
+		if target.Kind() == reflect.Pointer {
+			target = target.Elem()
+		}
+
+		if !key.Type().ConvertibleTo(target) {
+			return tracked.cantHold(link)
+		}
+	}
+
+	return nil
+}
+
+func (tracked *entry) cantHold(link link) error {
+	return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
 }
 
 // insertOrder puts the entities that are added after the ones that they depend on.

@@ -12,7 +12,7 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    # The tests that need a database run against these two servers.
+    # The tests that need a database run against these servers, and a node of rqlite that the first step starts.
     services:
       postgres:
         image: postgres:18.1
@@ -41,7 +41,18 @@ jobs:
     env:
       GOLINQ_PG: postgres://postgres:pg@localhost:5432/golinq?sslmode=disable
       GOLINQ_MYSQL: root:pw@tcp(localhost:3306)/golinq?parseTime=true
+      GOLINQ_RQLITE: http://localhost:4001
     steps:
+      # A service can't pass -fk, which the tests need because rqlite checks foreign keys only if it starts with it.
+      - name: Start rqlite
+        run: |
+          docker run -d --name rqlite -p 4001:4001 rqlite/rqlite:10.10.2 -fk
+          for _ in $(seq 1 30); do
+            curl -fs http://localhost:4001/readyz && exit 0
+            sleep 1
+          done
+          docker logs rqlite
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

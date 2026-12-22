@@ -35,6 +35,8 @@ func TestBeforeInsertCanChangeTheEntity(t *testing.T) {
 
 func TestTriggersOnlyRunForTheirKindAndTheirType(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		var calls []string
 
@@ -184,6 +186,8 @@ func TestBeforeDeleteCanRefuse(t *testing.T) {
 
 func TestAfterInsertSeesTheKeyAndRunsStatementsInTheTransaction(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		db.Triggers[account]().AfterInsert(func(ctx context.Context, event *linq.Event[account]) error {
 			_, err := event.Tx.ExecContext(ctx, `INSERT INTO tags (label) VALUES ('account `+strconv.Itoa(event.Entity.ID)+`')`)
@@ -210,6 +214,8 @@ func TestAfterInsertSeesTheKeyAndRunsStatementsInTheTransaction(t *testing.T) {
 
 func TestAfterTriggerErrorRollsBackEverything(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		refused := errors.New("no")
 

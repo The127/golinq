@@ -37,6 +37,8 @@ var errStop = errors.New("stop")
 
 func TestSeveralSavesInATransactionCommitTogether(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		ctx := context.Background()
 		var seenInside, seenOutside int
 
@@ -63,6 +65,8 @@ func TestSeveralSavesInATransactionCommitTogether(t *testing.T) {
 
 func TestAnErrorRollsBackEverySaveOfTheTransaction(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
 			if err := addTag(ctx, tx, "green"); err != nil {
 				return err
@@ -79,6 +83,8 @@ func TestAnErrorRollsBackEverySaveOfTheTransaction(t *testing.T) {
 
 func TestAPanicRollsBackTheTransactionAndGoesOn(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var recovered any
 
 		func() {
@@ -98,6 +104,8 @@ func TestAPanicRollsBackTheTransactionAndGoesOn(t *testing.T) {
 
 func TestAFailedSaveInATransactionLeavesItUsable(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		if err := db.Apply(ticketConfiguration{}); err != nil {
 			t.Fatal(err)
 		}
@@ -127,6 +135,8 @@ func TestAFailedSaveInATransactionLeavesItUsable(t *testing.T) {
 
 func TestANestedTransactionRollsBackToItsStart(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var inner error
 
 		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
@@ -150,6 +160,8 @@ func TestANestedTransactionRollsBackToItsStart(t *testing.T) {
 
 func TestCommittedInterceptorsRunAfterTheTransactionCommits(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var visibleWhenCalled []int
 
 		db.OnCommitted(func(context.Context, *linq.SaveContext) {
@@ -176,6 +188,8 @@ func TestCommittedInterceptorsRunAfterTheTransactionCommits(t *testing.T) {
 
 func TestASessionOfATransactionReadsItsOwnWrites(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var found []*tag
 
 		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
@@ -252,6 +266,8 @@ func TestAReadOnlyTransactionRefusesAWrite(t *testing.T) {
 
 func TestANestedTransactionTakesNoOptions(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var nested error
 
 		_ = db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
@@ -268,6 +284,8 @@ func TestANestedTransactionTakesNoOptions(t *testing.T) {
 
 func TestMigrateRefusesToRunInATransaction(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var migrated error
 
 		_ = db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
@@ -283,6 +301,8 @@ func TestMigrateRefusesToRunInATransaction(t *testing.T) {
 
 func TestARolledBackNestedTransactionLeavesTheSessionReadyToSaveAgain(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		var (
 			nested      error
 			keyInside   int
@@ -317,6 +337,8 @@ func TestARolledBackNestedTransactionLeavesTheSessionReadyToSaveAgain(t *testing
 
 func TestSessionsOfOneTransactionCanSaveFromSeveralGoroutines(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "it can't keep a transaction open between statements")
+
 		err := db.Transaction(context.Background(), func(ctx context.Context, tx *linq.DB) error {
 			var group sync.WaitGroup
 

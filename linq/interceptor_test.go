@@ -137,6 +137,8 @@ func TestSavingThatAddsAnEntityEachRoundStops(t *testing.T) {
 
 func TestSavedSeesTheGeneratedKeyAndCanRunStatements(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		var keySeen, versionSeen int
 
@@ -169,6 +171,8 @@ func TestSavedSeesTheGeneratedKeyAndCanRunStatements(t *testing.T) {
 
 func TestSavedErrorRollsBackAndPutsTheGeneratedValuesBack(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		refused := errors.New("refused")
 		db.OnSaved(func(context.Context, *linq.SaveContext) error { return refused })
@@ -196,6 +200,8 @@ func TestSavedErrorRollsBackAndPutsTheGeneratedValuesBack(t *testing.T) {
 
 func TestSavedErrorLetsYouSaveAgainWhenTheInterceptorIsFine(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		failing := true
 		db.OnSaved(func(context.Context, *linq.SaveContext) error {
@@ -272,6 +278,8 @@ func (recorder *recordingInterceptor) Committed(context.Context, *linq.SaveConte
 
 func TestAnInterceptorTypeRunsEachPhaseInOrder(t *testing.T) {
 	onEveryDatabase(t, func(t *testing.T, db *linq.DB, _ *sql.DB) {
+		skipOnRqlite(t, "a Saved interceptor can't see the keys that the database gives before the batch is sent")
+
 		// arrange
 		recorder := &recordingInterceptor{}
 		if err := db.Intercept(recorder); err != nil {
