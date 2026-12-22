@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -647,6 +648,16 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		return "", t.errorf(call, "FirstValue needs an OrderBy and a Select before it, because without them the first row and its value are not defined")
 	}
 
+	// Any and Count may take a condition, which is one more Where. After Skip or Take it would
+	// be applied before them, so it is refused there.
+	if (function.Name() == "Any" || function.Name() == "Count") && len(call.Args) == 1 {
+		if chain.skip > 0 || chain.take > 0 {
+			return "", t.errorf(call, "a condition in %s after Skip or Take would change which rows they count. Put it in a Where before them", function.Name())
+		}
+
+		predicates = append(slices.Clone(predicates), call.Args[0])
+	}
+
 	// Contains tests a value against the column that Select picked. Sum, Min
 	// and Max take the function themselves.
 	var value, selector ast.Expr
@@ -656,6 +667,7 @@ func (t *translator) subquery(call *ast.CallExpr, function *types.Func) (string,
 		value, selector = call.Args[0], projection
 	case function.Name() == "FirstValue":
 		selector = projection
+	case function.Name() == "Any" || function.Name() == "Count":
 	case len(call.Args) == 1:
 		selector = call.Args[0]
 	}

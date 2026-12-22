@@ -20,6 +20,16 @@ These work in a `Where`, an `OrderBy` and a `Select`:
 - `rows.Select(selector).Contains(value)` becomes `value IN (SELECT ...)`
 - `rows.OrderBy(key).Select(selector).FirstValue()` becomes a scalar subselect with `ORDER BY` and `LIMIT 1`
 
+## A condition in Any and Count
+
+`Any` and `Count` take a condition, which is one more `Where`:
+
+```go
+Where(func(u User) bool { return u.Orders.Any(func(o Order) bool { return o.Total > 60 }) })
+```
+
+After `Skip` or `Take`, put the condition in a `Where` before them. A condition in `Any` or `Count` there would change which rows they count, so golinq refuses it.
+
 ## A page of rows
 
 Before any of these, a subquery can sort and cut the rows with `OrderBy`, `ThenBy`, `Skip` and `Take`. The condition then reads only the rows that are left. For example, "the file is one of the two newest of its folder":
