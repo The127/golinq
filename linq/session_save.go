@@ -43,7 +43,7 @@ type pendingOperation struct {
 	kind  ChangeKind
 	entry *entry
 	run   operation
-	// waitsForParents is an update that only writes the keys of parents that are inserted in the same SaveChanges.
+	// waitsForParents is an update that writes the key of a parent that is inserted in the same SaveChanges.
 	waitsForParents bool
 	// upsert is set instead of entry for an Upsert or InsertIgnore.
 	upsert *queuedUpsert
@@ -189,7 +189,8 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 				return nil, err
 			}
 
-			waits := update == nil && tracked.waitsForParent()
+			// The UPDATE from above lacks the key of a new parent, so it is built again once the parent has one.
+			waits := tracked.waitsForParent()
 			if waits {
 				update = s.updateAfterParents(tracked)
 			}

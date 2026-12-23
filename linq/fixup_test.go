@@ -306,3 +306,62 @@ func TestSaveChangesWithoutChangesToTheNavigationsWritesNothing(t *testing.T) {
 		}
 	})
 }
+
+// fileNamed returns the file with the name, without its folder.
+func fileNamed(t *testing.T, session *linq.Session, name string) *file {
+	t.Helper()
+
+	found, err := session.Source[file]().Where(func(f file) bool { return f.Name == name }).First(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return found
+}
+
+func TestSettingRowToANewOwnerAlsoWritesTheOtherChangesOfTheChild(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		withFolders(t, conn)
+
+		session := db.NewSession()
+		subject := fileNamed(t, session, "a")
+		fresh := &folder{Name: "fresh"}
+		subject.Name = "renamed"
+		subject.Folder.Row = fresh
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		folderID, found := folderOfFile(t, conn, "renamed")
+		if err != nil || !found || fresh.ID == 0 || folderID != fresh.ID || subject.FolderID != fresh.ID {
+			t.Errorf("got %v, found %v and folder %d, want the renamed file in the new folder %d", err, found, folderID, fresh.ID)
+		}
+	})
+}
+
+func TestMovingAChangedChildToTheRowsOfANewOwnerWritesBoth(t *testing.T) {
+	onEveryDatabase(t, func(t *testing.T, db *linq.DB, conn *sql.DB) {
+		// arrange
+		withFolders(t, conn)
+
+		session := db.NewSession()
+		subject := fileNamed(t, session, "a")
+		subject.Name = "renamed"
+
+		fresh := &folder{Name: "fresh", Files: linq.OneToMany[file]{Rows: []*file{subject}}}
+		if err := session.Add(fresh); err != nil {
+			t.Fatal(err)
+		}
+
+		// act
+		err := session.SaveChanges(context.Background())
+
+		// assert
+		folderID, found := folderOfFile(t, conn, "renamed")
+		if err != nil || !found || fresh.ID == 0 || folderID != fresh.ID {
+			t.Errorf("got %v, found %v and folder %d, want the renamed file in the new folder %d", err, found, folderID, fresh.ID)
+		}
+	})
+}
