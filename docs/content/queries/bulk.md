@@ -57,7 +57,7 @@ err := session.Upsert(&tag,
 err = session.SaveChanges(ctx)
 ```
 
-`session.Upsert` and `session.InsertIgnore` take the same functions and return only an error, for a call that is wrong. They write nothing until `SaveChanges`. Then they run after the inserts and before the updates, so a row can refer to an entity that you added. After `SaveChanges`, the row holds the row as stored. If `SaveChanges` fails, the row is as you passed it and the call stays queued. Interceptors see the call as a `ChangeUpsert` or `ChangeInsertIgnore`.
+`session.Upsert` and `session.InsertIgnore` take the same functions and return only an error, for a call that is wrong. They write nothing until `SaveChanges`. Then they run in the [order that the foreign keys and unique indexes need](../sessions.md#the-order-of-the-changes), so a row can refer to an entity that you added. After `SaveChanges`, the row holds the row as stored. If `SaveChanges` fails, the row is as you passed it and the call stays queued. Interceptors see the call as a `ChangeUpsert` or `ChangeInsertIgnore`.
 
 Note these limits:
 

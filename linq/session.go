@@ -95,8 +95,8 @@ type entityFacts struct {
 
 // Add tracks a new entity. SaveChanges inserts it, and then sets its key if the
 // database generated it, and its version to 1. The database numbers an integer
-// key that you leave empty. Any other key, like a UUID, you set yourself. Add parents before the children
-// that refer to them, because SaveChanges inserts in the order you add.
+// key that you leave empty. Any other key, like a UUID, you set yourself. The order
+// of the calls doesn't matter if the model has the foreign keys, see SaveChanges.
 func (s *Session) Add[T any](entity *T) error {
 	return s.add(reflect.ValueOf(entity))
 }

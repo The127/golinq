@@ -42,10 +42,11 @@ var lambdaMethods = map[string]map[string]bool{
 	"Grouped": {
 		"Where": true, "Select": true, "OrderBy": true, "OrderByDescending": true, "ThenBy": true, "ThenByDescending": true,
 	},
-	"EntityBuilder":     {"HasCheckConstraint": true, "HasQueryFilter": true, "HasAlternateKey": true, "HasKey": true, "Property": true, "Ignore": true, "HasIndex": true, "HasMany": true, "HasOne": true},
+	"EntityBuilder":     {"HasCheckConstraint": true, "HasQueryFilter": true, "HasAlternateKey": true, "HasKey": true, "Property": true, "Ignore": true, "HasIndex": true, "HasMany": true, "HasOne": true, "HasForeignKey": true},
 	"IndexBuilder":      {"IncludeProperties": true},
 	"CollectionBuilder": {"HasForeignKey": true, "HasPrincipalKey": true},
 	"ReferenceBuilder":  {"HasForeignKey": true, "HasPrincipalKey": true},
+	"ForeignKeyBuilder": {"HasPrincipalKey": true},
 }
 
 // lambdaFunctions are the functions of package linq that take a query first and

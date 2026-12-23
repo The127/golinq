@@ -98,6 +98,12 @@ func (mapping *Mapping) collectEntityTypes(entityType reflect.Type, entityTypes 
 		}
 	}
 
+	for _, declared := range mapping.forType(entityType).ForeignKeys {
+		if err := mapping.collectEntityTypes(declared.Principal, entityTypes); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -257,7 +263,7 @@ func isIntegerType(columnType migrate.Type) bool {
 	return columnType == migrate.SmallInt || columnType == migrate.Int || columnType == migrate.BigInt
 }
 
-// addForeignKeys adds the constraints that navigation properties imply, and
+// addForeignKeys adds the constraints that navigation properties and configurations declare, and
 // an index for each foreign key unless one already covers it.
 func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes []reflect.Type) error {
 	tableIndex := func(name string) int {
@@ -269,46 +275,26 @@ func (mapping *Mapping) addForeignKeys(snapshot *migrate.Snapshot, entityTypes [
 	explicitNames := map[string]string{}
 
 	for _, ownerType := range entityTypes {
-		for index := range ownerType.NumField() {
-			field := ownerType.Field(index)
-			if !field.IsExported() || !fieldIsNavigation(field.Type) {
-				continue
-			}
+		references, err := mapping.foreignKeysOf(ownerType)
+		if err != nil {
+			return fmt.Errorf("linq: %w", err)
+		}
 
-			target, err := mapping.navigationTarget(ownerType, field.Name)
-			if err != nil {
-				return err
-			}
-
-			foreignColumn, err := mapping.foreignKeyColumn(ownerType, field.Name)
-			if err != nil {
-				return fmt.Errorf("linq: %w", err)
-			}
-
-			// A ManyToOne holds the foreign key itself, a OneToMany finds it on the other struct.
-			holderType, principalType := ownerType, target
-			if _, isMany := collectionTarget(field.Type); isMany {
-				holderType, principalType = target, ownerType
-			}
-
-			holder, principal := mapping.forType(holderType), mapping.forType(principalType)
-
-			principalColumn, err := mapping.principalColumn(ownerType, field.Name)
-			if err != nil {
-				return fmt.Errorf("linq: %w", err)
-			}
+		for _, reference := range references {
+			holder, principal := mapping.forType(reference.holder), mapping.forType(reference.principal)
+			foreignColumn := reference.foreign.Column
 
 			key := migrate.ForeignKey{
 				Name:       namer.ForeignKeyName(holder.Table, []string{foreignColumn}, principal.Table),
 				Columns:    []string{foreignColumn},
 				RefTable:   principal.Table,
-				RefColumns: []string{principalColumn},
+				RefColumns: []string{reference.principalKey.Column},
 			}
 
 			// Both sides of a relation, the ManyToOne and the OneToMany, describe one foreign key.
 			// Either of them can name it.
 			explicitKey := holder.Table + "." + foreignColumn
-			explicit := mapping.forType(ownerType).ForeignKeyNames[field.Name]
+			explicit := reference.constraintName
 
 			if previous, named := explicitNames[explicitKey]; named && explicit != "" && previous != explicit {
 				return fmt.Errorf("linq: the foreign key %s.%s is named %q on one side and %q on the other", holder.Table, foreignColumn, previous, explicit)

@@ -11,6 +11,7 @@ import (
 type queuedUpsert struct {
 	kind  ChangeKind
 	table string
+	facts entityFacts
 	row   any
 	// build makes the statement from the row as it is now.
 	build func() (upsertStatement, error)
@@ -28,7 +29,7 @@ func (s *Session) WithLambda(body Node, args func() []any) *Session {
 // Upsert queues the insert of the row, or the change of the row that it clashes with, and
 // SaveChanges runs it in its transaction. See Query.Upsert for the two functions.
 //
-// It runs after the inserts of SaveChanges, so the row can refer to an entity that you added. When
+// The row can refer to an entity that you added, because SaveChanges inserts that one first. When
 // SaveChanges has run it, row holds the row as stored, with its key and the other values that the
 // database gave it, also if it was the row that existed. If SaveChanges fails, row is as you passed
 // it, and the Session still has the upsert for the next call. The Session doesn't track the row.
@@ -59,7 +60,7 @@ func (s *Session) queueUpsert[T any](row *T, withUpdate bool) error {
 		return err
 	}
 
-	queued := &queuedUpsert{kind: ChangeInsertIgnore, table: statement.facts.entity.Table, row: row, build: build}
+	queued := &queuedUpsert{kind: ChangeInsertIgnore, table: statement.facts.entity.Table, facts: statement.facts, row: row, build: build}
 	if withUpdate {
 		queued.kind = ChangeUpsert
 	}

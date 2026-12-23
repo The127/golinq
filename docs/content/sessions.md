@@ -52,7 +52,7 @@ err = session.Attach(known)
 
 `Attach` is for an entity that the session didn't read, like one from a cache. Its key, and its version if it has one, have to be the ones of the row. `Remove` attaches an entity that the session doesn't track yet. If you remove an entity that you added and didn't save, the session forgets it.
 
-`SaveChanges` inserts in the order you called `Add`, then updates, then deletes. Parents that a navigation property leads to come before their children, see [relationships](#relationships). Otherwise add the parents before the children that refer to them. If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
+You can call `Add` and `Remove` in any order, see [the order of the changes](#the-order-of-the-changes). If the key is an integer that you left empty, the database numbers the row, and `SaveChanges` sets the key in your entity. PostgreSQL returns it with `RETURNING`, and MySQL gives it as the last insert ID.
 
 Any other key you set yourself before `Add`, like a UUID or a code. `Add` returns an error if such a key is empty.
 
@@ -60,6 +60,20 @@ Any other key you set yourself before `Add`, like a UUID or a code. `Add` return
 document := &Document{ID: uuid.New(), Title: "Plan"}
 err := session.Add(document)
 ```
+
+## The order of the changes
+
+The database refuses a child whose parent isn't there yet, and it refuses to delete a parent that still has children. `SaveChanges` finds an order that works, from the foreign keys and the unique indexes in your model:
+
+- A parent is inserted before its children.
+- A child is deleted, or moved to another parent, before its old parent is deleted.
+- A unique value is given up before another row takes it. You can remove a user and add a new one with the same email.
+
+golinq knows a foreign key from a navigation property. If you have none, [declare the foreign key](mapping.md#foreign-keys-without-a-navigation-property). If the model doesn't have it, golinq can't put the rows in the right order, and the database may refuse them. The same goes for a unique index that isn't in the model.
+
+`SaveChanges` only orders the changes you make. If you delete a parent, it doesn't delete the children for you. Call `Remove` on each of them, because taking them out of the `Rows` of a parent that you remove too does nothing.
+
+If changes need each other in a circle, like two new rows that refer to each other, no order works. `SaveChanges` returns an error that names them and writes nothing. Save them in two steps in one [transaction](transactions.md): insert the rows without one of the references, call `SaveChanges`, then set the reference and call it again.
 
 ## Relationships
 

@@ -42,6 +42,8 @@ type EntityMap struct {
 	Checks []CheckMap
 	// ForeignKeyErrors hold, for each navigation field, the error that a violation of its foreign key becomes.
 	ForeignKeyErrors map[string]error
+	// ForeignKeys are the foreign keys that a configuration declares without a navigation property.
+	ForeignKeys []ForeignKeyMap
 	// PrimaryKeyError is the error that a duplicate primary key becomes.
 	PrimaryKeyError error
 	// Indexes are the indexes that migrations create, besides the ones for foreign keys.
@@ -135,6 +137,7 @@ func (entity *EntityMap) clone() *EntityMap {
 	copied.Fields = slices.Clone(entity.Fields)
 	copied.Indexes = slices.Clone(entity.Indexes)
 	copied.Checks = slices.Clone(entity.Checks)
+	copied.ForeignKeys = slices.Clone(entity.ForeignKeys)
 	copied.Relations = maps.Clone(entity.Relations)
 	copied.PrincipalKeys = maps.Clone(entity.PrincipalKeys)
 	copied.ForeignKeyNames = maps.Clone(entity.ForeignKeyNames)

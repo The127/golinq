@@ -260,8 +260,8 @@ func (db *DB) chosenUniqueError(entity *EntityMap, failure Failure, namer Constr
 }
 
 func (db *DB) chosenForeignKeyError(ownerType reflect.Type, failure Failure) error {
-	owner := db.mapping.forType(ownerType)
-	if len(owner.ForeignKeyErrors) == 0 {
+	references, err := db.mapping.foreignKeysOf(ownerType)
+	if err != nil || !slices.ContainsFunc(references, func(reference foreignKeyReference) bool { return reference.violationError != nil }) {
 		return nil
 	}
 
@@ -270,32 +270,17 @@ func (db *DB) chosenForeignKeyError(ownerType reflect.Type, failure Failure) err
 		return nil
 	}
 
-	for index := range ownerType.NumField() {
-		field := ownerType.Field(index)
-		if !field.IsExported() || owner.ForeignKeyErrors[field.Name] == nil {
+	for _, reference := range references {
+		if reference.violationError == nil {
 			continue
 		}
 
-		target, err := db.mapping.navigationTarget(ownerType, field.Name)
-		if err != nil {
-			continue
-		}
-
-		foreignColumn, err := db.mapping.foreignKeyColumn(ownerType, field.Name)
-		if err != nil {
-			continue
-		}
-
-		// A ManyToOne holds the foreign key itself, a OneToMany finds it on the other struct.
-		holder, principal := owner, db.mapping.forType(target)
-		if _, isMany := collectionTarget(field.Type); isMany {
-			holder, principal = principal, owner
-		}
+		holderTable, principalTable := db.mapping.forType(reference.holder).Table, db.mapping.forType(reference.principal).Table
 
 		for _, table := range snapshot.Tables {
 			for _, key := range table.ForeignKeys {
-				if table.Name == holder.Table && key.RefTable == principal.Table && slices.Equal(key.Columns, []string{foreignColumn}) && key.Name == failure.Constraint {
-					return owner.ForeignKeyErrors[field.Name]
+				if table.Name == holderTable && key.RefTable == principalTable && slices.Equal(key.Columns, []string{reference.foreign.Column}) && key.Name == failure.Constraint {
+					return reference.violationError
 				}
 			}
 		}
