@@ -64,7 +64,7 @@ golinq finds the constraint by its name in the error of the database. That name 
 | Method | Catches |
 | --- | --- |
 | `HasIndex(...).WithError(err)` | a duplicate value in a unique index. The index has to be unique |
-| `HasOne(...).WithError(err)` and `HasMany(...).WithError(err)` | a foreign key violation, when you insert a child with no parent and when you delete a parent that has children |
+| `HasOne(...).WithError(err)`, `HasMany(...).WithError(err)` and `HasForeignKey[...](...).WithError(err)` | a foreign key violation, when you insert a child with no parent and when you delete a parent that has children |
 | `WithPrimaryKeyError(err)` | a duplicate primary key |
 | `Property(...).WithNotNullError(err)` | a NULL in a column that doesn't take it |
 | `HasCheckConstraint(...).WithError(err)` | a row that a [check constraint](migrations.md#check-constraints) refuses |

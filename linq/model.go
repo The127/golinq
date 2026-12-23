@@ -78,7 +78,7 @@ func (mapping *Mapping) validate(entityType reflect.Type) error {
 }
 
 // problemsOf lists what is wrong with one entity type. It also returns the
-// types of its navigation properties, which have to be checked as well.
+// types that its navigation properties and foreign keys lead to, which have to be checked as well.
 func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, targets []reflect.Type) {
 	name := entityType.Name()
 	if entityType.Kind() != reflect.Struct {
@@ -155,6 +155,14 @@ func (mapping *Mapping) problemsOf(entityType reflect.Type) (problems []string, 
 		if _, err := mapping.foreignKeyColumn(entityType, field.Name); err != nil {
 			problems = append(problems, err.Error())
 		}
+	}
+
+	for _, declared := range entity.ForeignKeys {
+		if _, err := mapping.declaredForeignKey(entityType, declared); err != nil {
+			problems = append(problems, err.Error())
+		}
+
+		targets = append(targets, declared.Principal)
 	}
 
 	return problems, targets

@@ -107,6 +107,7 @@ func ThenIncluding(q linq.Query[Account]) linq.Query[Account] {
 func Configuring(builder *linq.EntityBuilder[Account]) {
 	builder.Property(func(a Account) any { return a.Name }).HasMaxLength(10)
 	builder.HasIndex(func(a Account) any { return a.Name })
+	builder.HasForeignKey[User](func(a Account) any { return a.ID }).HasPrincipalKey(func(u User) any { return u.Age })
 }
 
 func Grouping(q linq.Query[Order]) {

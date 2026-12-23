@@ -40,6 +40,8 @@ func TestOverlayTranslatesLambdas(t *testing.T) {
 		"a ThenInclude follows its Include": `q.WithLambda(linqgen.Field{Source: 0, Name: "Orders"}, nil).Include(func(a Account) any { return a.Orders }).` +
 			`WithLambda(linqgen.Field{Source: 0, Name: "Account"}, nil).ThenInclude(func(o Order) any { return o.Account })`,
 		"the builder gets the function of Property and HasIndex": `builder.WithLambda(linqgen.Field{Source: 0, Name: "Name"}, nil).Property(func(a Account) any { return a.Name }).HasMaxLength(10)`,
+		"a foreign key and the key it points to": `builder.WithLambda(linqgen.Field{Source: 0, Name: "ID"}, nil).HasForeignKey[User](func(a Account) any { return a.ID }).` +
+			`WithLambda(linqgen.Field{Source: 0, Name: "Age"}, nil).HasPrincipalKey(func(u User) any { return u.Age })`,
 		"the key of a group and an aggregate over its rows": `linqgen.Binary{Op: linqgen.OpAdd, Left: linqgen.GroupKey{}, ` +
 			`Right: linqgen.Aggregate{Kind: linqgen.SubSum, Selector: linqgen.Field{Source: 0, Name: "Total"}}}`,
 		"the condition on groups counts their rows": `linqgen.Binary{Op: linqgen.OpGreater, Left: linqgen.Aggregate{Kind: linqgen.SubCount}, Right: linqgen.Param{Index: 0}}`,

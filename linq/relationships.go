@@ -358,33 +358,3 @@ func (tracked *entry) checkLinks() error {
 func (tracked *entry) cantHold(link link) error {
 	return fmt.Errorf("linq: %s of %s can't hold the key %s of %s", link.foreign, tracked.facts.entityType.Name(), link.principal, link.parent.facts.entityType.Name())
 }
-
-// insertOrder puts the entities that are added after the ones that they depend on.
-func insertOrder(added []*entry) []*entry {
-	ordered := make([]*entry, 0, len(added))
-	visited := map[*entry]bool{}
-
-	var visit func(tracked *entry)
-
-	visit = func(tracked *entry) {
-		if visited[tracked] {
-			return
-		}
-
-		visited[tracked] = true
-
-		for _, link := range tracked.links {
-			if link.parent.state == stateAdded {
-				visit(link.parent)
-			}
-		}
-
-		ordered = append(ordered, tracked)
-	}
-
-	for _, tracked := range added {
-		visit(tracked)
-	}
-
-	return ordered
-}

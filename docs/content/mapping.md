@@ -129,6 +129,27 @@ Migrations create the alternate key as a unique index named `ak_regions_code`, b
 
 Note that the foreign key is still found by name from the key. With a principal key, name it with the tag `fk` or `HasForeignKey`.
 
+## Foreign keys without a navigation property
+
+If a struct only has the field with the key, golinq doesn't know that it is a foreign key. Declare it in a [configuration type](#configuration-types):
+
+```go
+type Book struct {
+	ID       int
+	AuthorID int
+}
+
+type BookConfiguration struct{}
+
+func (BookConfiguration) Configure(builder *linq.EntityBuilder[Book]) {
+	builder.HasForeignKey[Author](func(b Book) any { return b.AuthorID })
+}
+```
+
+Migrations then create the constraint and its index, and a [session](sessions.md#the-order-of-the-changes) writes the rows in the order that the foreign key needs. `HasPrincipalKey`, `HasConstraintName` and `WithError` work like they do on `HasOne`.
+
+Note that `Author` joins the model too, so migrations create its table.
+
 ## Configuration types
 
 Put the mapping of a struct in a type of its own and apply it at startup:

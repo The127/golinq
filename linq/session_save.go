@@ -58,10 +58,13 @@ func copyOfValue(field reflect.Value) reflect.Value {
 }
 
 // SaveChanges writes what you added, changed and removed since the last call, in
-// one transaction. It inserts the added entities in the order you added them,
-// then runs the Upsert and InsertIgnore calls in their order, then updates the
-// changed entities, then deletes the removed ones. An update writes only the
-// columns that changed.
+// one transaction. An update writes only the columns that changed.
+//
+// It finds the order itself, from the foreign keys and the unique indexes of the
+// model. A parent is inserted before its children and deleted after them, and a
+// unique value is given up before another row takes it. A foreign key is part of
+// the model if a navigation property or HasForeignKey declares it. If changes need
+// each other in a circle, SaveChanges returns an error and writes nothing.
 //
 // If an update or a delete matches no row, because someone else deleted it, or
 // changed it and the entity has a version, SaveChanges rolls everything back and
@@ -87,6 +90,11 @@ func (s *Session) SaveChanges(ctx context.Context) error {
 
 	if len(operations) == 0 {
 		return nil
+	}
+
+	operations, err = s.inDependencyOrder(operations)
+	if err != nil {
+		return err
 	}
 
 	if batch, sendsBatch := s.db.dialect.(BatchDialect); sendsBatch {
@@ -167,6 +175,7 @@ func rollback(tx *sql.Tx) error {
 	return nil
 }
 
+// pendingOperations lists the changes in an order that doesn't look at foreign keys, see inDependencyOrder.
 func (s *Session) pendingOperations() ([]pendingOperation, error) {
 	if err := s.detectNavigationChanges(); err != nil {
 		return nil, err
@@ -174,14 +183,12 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 
 	var inserts, updates, deletes []pendingOperation
 
-	var added []*entry
-
 	for _, tracked := range s.entries {
 		switch tracked.state {
 		case stateAdded:
-			added = append(added, tracked)
+			inserts = append(inserts, pendingOperation{kind: ChangeInsert, entry: tracked, run: s.insertOf(tracked)})
 		case stateDeleted:
-			// Later entities may depend on earlier ones, so delete in reverse.
+			// The model may not know every foreign key. Later entities more often depend on earlier ones, so delete in reverse.
 			deletes = append([]pendingOperation{{kind: ChangeDelete, entry: tracked, run: s.deleteOf(tracked)}}, deletes...)
 		case stateUnchanged:
 			update, err := s.updateOf(tracked)
@@ -198,10 +205,6 @@ func (s *Session) pendingOperations() ([]pendingOperation, error) {
 				updates = append(updates, pendingOperation{kind: ChangeUpdate, entry: tracked, run: update, waitsForParents: waits})
 			}
 		}
-	}
-
-	for _, tracked := range insertOrder(added) {
-		inserts = append(inserts, pendingOperation{kind: ChangeInsert, entry: tracked, run: s.insertOf(tracked)})
 	}
 
 	for _, queued := range s.upserts {
