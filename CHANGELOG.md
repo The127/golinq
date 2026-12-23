@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/The127/golinq/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* order the changes of a save by foreign keys and unique indexes ([d60f933](https://github.com/The127/golinq/commit/d60f9337176087639a2e26754f961aa676052295))
+* raise the version of a row that a save doesn't change with RaiseVersion ([345891b](https://github.com/The127/golinq/commit/345891b931b97ed654eb19f815a6c99184d3db1c))
+* support rqlite ([8427009](https://github.com/The127/golinq/commit/842700953e738e734b3a5f580639c6607a20f58d))
+
+
+### Bug Fixes
+
+* raise the version in Upsert and ExecuteUpdate ([d65ca61](https://github.com/The127/golinq/commit/d65ca610d3b8d4dc257b71d4da7629f7aca9d591))
+* report an empty branch of a lambda instead of panicking ([3f4f3ba](https://github.com/The127/golinq/commit/3f4f3ba2d54ade6ceea2edfd5bc159bc186d571f))
+* save the new parent of a row that has other changes too ([328c8bd](https://github.com/The127/golinq/commit/328c8bdf72c8ed627ea9b9dd1291c16fb3749390))
+
 ## [0.4.0](https://github.com/The127/golinq/compare/v0.3.0...v0.4.0) (2026-12-22)
 
 
